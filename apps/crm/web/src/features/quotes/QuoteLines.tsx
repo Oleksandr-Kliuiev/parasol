@@ -36,7 +36,8 @@ const useStyles = makeStyles({
   name: { display: 'flex', flexDirection: 'column', gap: '6px', minWidth: 0, '& .fui-Combobox': { minWidth: 0, width: '100%' } },
   fill: { minWidth: 0, width: '100%' },
   muted: { color: h.muted, fontSize: '12px' },
-  over: { color: h.saffronT, fontSize: '12px', lineHeight: '16px', marginTop: '4px' },
+  // The whole cell is right-aligned for the number above it; this warning reads like ordinary left-aligned text.
+  over: { color: h.saffronT, fontSize: '12px', lineHeight: '16px', marginTop: '4px', textAlign: 'start' },
   // The heading row of a group of lines (monthly, one-time), as the PDF groups them.
   group: { color: h.muted, fontSize: '12px', fontWeight: 700, letterSpacing: '0.02em', textTransform: 'uppercase' },
   lineName: { fontWeight: 600 },
