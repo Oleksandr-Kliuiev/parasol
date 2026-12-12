@@ -1,14 +1,31 @@
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Text.Json;
+using FluentValidation;
 using Microsoft.Extensions.Configuration;
 
 namespace Crm.Integrations.Core.Assistant;
 
 internal sealed record DraftRequest(string? Provider, string? Task, string? Language, string? Text, bool Confirmed)
 {
-    public bool Valid => Confirmed && Provider is "OpenAI" or "Anthropic" && Task is "reply" or "summary" or "work" or "brief"
-        && Language is "en" or "nb" or "nn" && Text is { Length: > 0 and <= 6000 } && !string.IsNullOrWhiteSpace(Text);
+    internal static bool KnownProvider(string? value) => value is "OpenAI" or "Anthropic";
+    internal static bool KnownTask(string? value) => value is "reply" or "summary" or "work" or "brief";
+    internal static bool KnownLanguage(string? value) => value is "en" or "nb" or "nn";
+    internal static bool ValidText(string? value) => value is { Length: > 0 and <= 6000 } && !string.IsNullOrWhiteSpace(value);
+    public bool Valid => Confirmed && KnownProvider(Provider) && KnownTask(Task) && KnownLanguage(Language) && ValidText(Text);
+}
+
+// Registered by IntegrationsCoreModule. The Worker also checks the same rules at the pipe boundary.
+internal sealed class DraftRequestValidator : AbstractValidator<DraftRequest>
+{
+    public DraftRequestValidator()
+    {
+        RuleFor(x => x.Confirmed).Equal(true);
+        RuleFor(x => x.Provider).Must(DraftRequest.KnownProvider);
+        RuleFor(x => x.Task).Must(DraftRequest.KnownTask);
+        RuleFor(x => x.Language).Must(DraftRequest.KnownLanguage);
+        RuleFor(x => x.Text).Must(DraftRequest.ValidText).WithMessage("Provide between 1 and 6000 characters.");
+    }
 }
 
 internal sealed record DraftReply(string[]? Providers = null, string? Text = null);
@@ -22,7 +39,7 @@ internal sealed class DraftProvider(IConfiguration configuration, IHttpClientFac
 
     private (string Key, string Model)? Credentials(string name)
     {
-        if (name is not ("OpenAI" or "Anthropic")) return null;
+        if (!DraftRequest.KnownProvider(name)) return null;
         var provider = configuration.GetSection($"{Section}:{name}");
         var key = provider["ApiKey"]?.Trim();
         var model = provider["Model"]?.Trim();

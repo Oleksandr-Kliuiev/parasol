@@ -46,6 +46,6 @@ public static class DraftEndpoints
             if (!input.Valid || user.UserId is null) return Results.BadRequest();
             var result = await channel.ExchangeAsync(input, ct);
             return result.Text is null ? Results.StatusCode(StatusCodes.Status503ServiceUnavailable) : Results.Ok(new { result.Text });
-        }).RequirePermission(Permissions.ServiceRead).RequireRateLimiting("assistant-drafts");
+        }).Validate<DraftRequest>().RequirePermission(Permissions.ServiceRead).RequireRateLimiting("assistant-drafts");
     }
 }

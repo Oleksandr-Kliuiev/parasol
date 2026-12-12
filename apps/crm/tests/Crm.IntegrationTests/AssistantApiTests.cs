@@ -21,7 +21,16 @@ public sealed class AssistantApiTests(CrmWebFactory factory)
         list.Headers.CacheControl!.NoStore.ShouldBeTrue();
         (await list.Content.ReadFromJsonAsync<string[]>(ct)).ShouldBeEmpty();
         var draft = new { provider = "OpenAI", task = "reply", language = "en", text = "Synthetic", confirmed = false };
-        (await admin.PostAsJsonAsync(root + "draft", draft, ct)).StatusCode.ShouldBe(HttpStatusCode.BadRequest);
+        using var denied = await admin.PostAsJsonAsync(root + "draft", draft, ct);
+        denied.StatusCode.ShouldBe(HttpStatusCode.BadRequest);
+        var problem = await denied.ReadJsonAsync();
+        problem.GetProperty("errors").EnumerateObject().Select(e => e.Name.ToLowerInvariant()).ShouldContain("confirmed");
+        problem.ToString().ShouldNotContain(draft.text);
+        using var invalid = await admin.PostAsJsonAsync(root + "draft",
+            draft with { confirmed = true, provider = "unknown", task = "send", language = "XX", text = new string('x', 6001) }, ct);
+        invalid.StatusCode.ShouldBe(HttpStatusCode.BadRequest);
+        var fields = (await invalid.ReadJsonAsync()).GetProperty("errors").EnumerateObject().Select(e => e.Name.ToLowerInvariant()).ToHashSet();
+        fields.SetEquals(["provider", "task", "language", "text"]).ShouldBeTrue();
         (await admin.PostAsJsonAsync(root + "draft", draft with { confirmed = true }, ct)).StatusCode.ShouldBe(HttpStatusCode.ServiceUnavailable);
     }
 }
