@@ -89,7 +89,10 @@ const useStyles = makeStyles({
     '@media (max-width: 600px)': { gridTemplateColumns: '52px minmax(0, 1fr)', '& > :last-child': { gridColumn: '1 / -1' } },
   },
   hours: { fontFamily: h.display, fontSize: '16px', fontWeight: 600, fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap' },
-  work: { display: 'grid', gap: '2px', minWidth: 0, overflowWrap: 'anywhere' },
+  work: {
+    display: 'grid', gridTemplateColumns: 'minmax(0, 1fr)', gap: '2px', minWidth: 0, overflowWrap: 'anywhere',
+    '& > a': { display: 'flex', alignItems: 'center', minHeight: '28px', minWidth: 0 },
+  },
   org: { fontWeight: tokens.fontWeightSemibold },
   description: { color: h.muted, fontSize: '13px', lineHeight: '18px' },
   side: { display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'flex-end', gap: '6px', minWidth: 0,

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useCurrentUser } from '../../../auth/CurrentUserContext';
 import { AlertTaskDialog } from './AlertTaskDialog';
 import { AlertTaskDialogContext } from './alertTaskDialogs';
@@ -16,21 +16,31 @@ export function AlertTaskDialogHost({ children }: { children: ReactNode }) {
   const madeFor = useRef<string | null>(null);
   const open = useCallback((id: string) => { madeFor.current = null; setAlertId(id); }, []);
   const close = () => setAlertId(null);
-  // Wait for Fluent to release the modal. A debounced search can still be replacing the row
-  // on this frame, so keep the return target until its link mounts or the user moves away.
-  useEffect(() => {
+  // Fluent can move focus again after the Assign button has been replaced. Follow the
+  // link through the dialog's exit, but never pull focus back after another user action.
+  useLayoutEffect(() => {
     const id = madeFor.current;
     if (alertId || !id) return;
-    const frame = requestAnimationFrame(() => {
+    let frame: number;
+    const stop = () => {
+      cancelAnimationFrame(frame);
+      document.removeEventListener('keydown', cancel, true);
+      document.removeEventListener('pointerdown', cancel, true);
+    };
+    const cancel = () => { madeFor.current = null; stop(); };
+    const until = performance.now() + 300;
+    const restore = () => {
       const link = document.querySelector<HTMLElement>(`[data-alert-task="${id}"] a`);
-      if (document.activeElement !== document.body && document.activeElement !== link) {
-        madeFor.current = null;
-      } else if (link) {
-        link.focus();
-        if (document.activeElement === link) madeFor.current = null;
-      }
-    });
-    return () => cancelAnimationFrame(frame);
+      if (link && document.activeElement !== link) link.focus();
+      if (performance.now() < until) frame = requestAnimationFrame(restore);
+      // A delayed search may still be replacing the row. Its next render retries
+      // the pending return, unless the user has moved on in the meantime.
+      else if (link || !document.querySelector('[data-alert-list][aria-busy="true"]')) cancel();
+    };
+    document.addEventListener('keydown', cancel, true);
+    document.addEventListener('pointerdown', cancel, true);
+    frame = requestAnimationFrame(restore);
+    return stop;
   }, [alertId, children]);
   const value = useMemo(() => ({ open, made }), [open, made]);
   return <AlertTaskDialogContext.Provider value={value}>

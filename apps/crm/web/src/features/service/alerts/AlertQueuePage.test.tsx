@@ -237,6 +237,15 @@ describe('alert queue', () => {
     }
     const taskLink = await screen.findByRole('link', { name: /Ola Tekniker · due .*: task Check the backup/ });
     await waitFor(() => expect(taskLink).toHaveFocus());
+    // A pointer or keyboard action during the dialog exit ends the pending focus return.
+    const search = screen.getByRole('searchbox', { name: 'Search title or device' });
+    if (beforeClose) await userEvent.click(search);
+    else {
+      fireEvent.keyDown(taskLink, { key: 'Tab' });
+      search.focus();
+    }
+    await new Promise<void>(resolve => requestAnimationFrame(() => resolve()));
+    expect(search).toHaveFocus();
   });
 
   it('asks no task lookup without activity access and offers no Assign without write access', async () => {
