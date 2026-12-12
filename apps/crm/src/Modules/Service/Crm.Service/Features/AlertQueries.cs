@@ -75,7 +75,10 @@ internal sealed class AlertQueries(ServiceDbContext db, ICustomersApi customers,
 
         var wanted = state ?? AlertState.Open;
         var resolved = wanted == AlertState.Resolved;
-        var after = KeysetCursor.Decode(cursor);
+        var prefix = ServiceFilters.Scope($"{organizationId:N}|{wanted}|{severity}|{deviceId:N}|{search?.Trim()}") + ":";
+        var decoded = KeysetCursor.Decode(cursor);
+        var after = decoded?.SortKey?.StartsWith(prefix, StringComparison.Ordinal) == true
+            ? decoded with { SortKey = decoded.SortKey[prefix.Length..] } : null;
         if (cursor is not null && (after is null || !AlertOrder.TryRead(after, resolved, out _)))
         {
             return Error.Validation("SRV_ALERT_CURSOR_INVALID", "The alert page does not belong to this list.");
@@ -106,7 +109,8 @@ internal sealed class AlertQueries(ServiceDbContext db, ICustomersApi customers,
         var take = Math.Clamp(limit ?? DefaultLimit, 1, MaxLimit);
         var page = await (resolved ? AlertOrder.Resolved(alerts, after) : AlertOrder.Open(alerts, after)).Take(take + 1).ToListAsync(ct);
         var rows = page.Take(take).ToList();
-        var next = page.Count > take ? AlertOrder.Cursor(rows[^1], resolved).Encode() : null;
+        var last = page.Count > take ? AlertOrder.Cursor(rows[^1], resolved) : null;
+        var next = last is null ? null : (last with { SortKey = prefix + last.SortKey }).Encode();
         return new AlertPage(await ItemsAsync(rows, ct), next, counts.Total, counts.Critical, counts.Warning, await ReadsAsync(ct));
     }
 

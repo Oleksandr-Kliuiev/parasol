@@ -37,7 +37,14 @@ const useStyles = makeStyles({
  * reason, then a hold with a way back), and follows the action until the worker has an outcome. Closing it never stops an action:
  * the action log keeps it.
  */
-export function ActionDialog({ request, title, confirm, details, onClose, onAccepted, onFinished }: {
+export interface CommandReceipt {
+  key: string;
+  remember: () => void;
+  clear: () => void;
+}
+
+export function ActionDialog({ request, title, confirm, details, onClose, onAccepted, onFinished, receipt }: {
+  receipt?: CommandReceipt;
   request: ActionRequest | null; title: string; confirm: string;
   /** What the preview cannot show in words, such as the text of a reply, placed above the effects. */
   details?: ReactNode;
@@ -50,7 +57,7 @@ export function ActionDialog({ request, title, confirm, details, onClose, onAcce
   const keptTitle = useKeptWhileClosing(title, request !== null);
   const keptDetails = useKeptWhileClosing(details, request !== null);
   return <Dialog open={request !== null} onOpenChange={(_, data) => { if (!data.open) onClose(); }}>
-    <DialogSurface>{shown && <ActionFlow key={JSON.stringify(shown)} request={shown} title={keptTitle} confirm={confirm} details={keptDetails}
+    <DialogSurface>{shown && <ActionFlow key={JSON.stringify(shown)} request={shown} receipt={receipt} title={keptTitle} confirm={confirm} details={keptDetails}
       onClose={onClose} onAccepted={onAccepted} onFinished={onFinished} />}</DialogSurface>
   </Dialog>;
 }
@@ -66,7 +73,8 @@ export function ActionConfirmation(props: {
   return <ActionFlow {...props} />;
 }
 
-function ActionFlow({ request, title, confirm, details, dismiss, onClose, onAccepted, onFinished }: {
+function ActionFlow({ request, title, confirm, details, dismiss, onClose, onAccepted, onFinished, receipt }: {
+  receipt?: CommandReceipt;
   request: ActionRequest; title: string; confirm: string; details?: ReactNode; dismiss?: string; onClose: () => void;
   onAccepted?: (action: VendorAction) => void; onFinished?: (action: VendorAction) => void;
 }) {
@@ -84,7 +92,7 @@ function ActionFlow({ request, title, confirm, details, dismiss, onClose, onAcce
   const [busy, setBusy] = useState(false);
   const [accepted, setAccepted] = useState<VendorAction | null>(null);
   // One key for every press in this dialog: a repeat after a lost answer returns the action already saved, never a second one.
-  const commandKey = useRef(crypto.randomUUID());
+  const commandKey = useRef(receipt?.key ?? crypto.randomUUID());
   const alive = useRef(true); const finished = useRef(false); const cancelRef = useRef<HTMLButtonElement>(null); const closeRef = useRef<HTMLButtonElement>(null);
   useEffect(() => { alive.current = true; return () => { alive.current = false; }; }, []);
 
@@ -108,11 +116,14 @@ function ActionFlow({ request, title, confirm, details, dismiss, onClose, onAcce
     if (!preview || !ready || busy) return;
     setBusy(true); setSubmitError(null); setNote(null);
     try {
+      receipt?.remember();
       const action = await requestAction(preview, request, commandKey.current, { reason: confirmation?.reason ? reason.trim() : undefined, typedName: typed });
       if (!alive.current) return;
-      setAccepted(action); refresh(action); onAccepted?.(action);
+      receipt?.clear(); setAccepted(action); refresh(action); onAccepted?.(action);
     } catch (error) {
       if (!alive.current) return;
+      if (error instanceof ApiError && error.status >= 400 && error.status < 500 &&
+        error.status !== 408 && error.code !== 'VND_COMMAND_KEY_REUSED') receipt?.clear();
       if (error instanceof ApiError && error.code === REVERIFY_REQUIRED) setNote('reverify');
       else if (error instanceof ApiError && (error.code === 'VND_PREVIEW_EXPIRED' || error.code === 'VND_PREVIEW_STALE')) {
         // The preview aged or the saved data changed: show the fresh one and let the person confirm what it says now.
@@ -180,7 +191,7 @@ function ActionFlow({ request, title, confirm, details, dismiss, onClose, onAcce
         {live.status === 'Scheduled' && <Button onClick={() => void cancel()} disabled={busy}>{t('actions.dialog.cancelAction')}</Button>}
         <Button ref={closeRef} appearance="primary" onClick={onClose}>{t('common.close')}</Button>
       </> : <>
-        <Button ref={cancelRef} onClick={onClose} disabled={busy}>{dismiss ?? t('common.cancel')}</Button>
+        <Button ref={cancelRef} data-dismiss-draft="" onClick={onClose} disabled={busy}>{dismiss ?? t('common.cancel')}</Button>
         <Button appearance="primary" type="submit" disabled={!ready || busy}>{confirm}</Button>
       </>}
     </DialogActions>

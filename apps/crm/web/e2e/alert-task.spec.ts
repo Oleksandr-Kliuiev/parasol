@@ -24,6 +24,10 @@ test('an alert is assigned as one task and the task opens its alert as it is now
   await expect(dialog.getByRole('combobox', { name: 'Assignee' })).toHaveValue(me.displayName);
   await expect(dialog.getByText('Priority: High, as the alert is critical.')).toBeVisible();
   await subject.fill(`${m} free disk space on SRV-${m}`);
+  await subject.press('Escape');
+  await page.getByRole('button', { name: 'Keep editing' }).click();
+  await expect(subject).toBeFocused();
+  await expect(subject).toHaveValue(m + ' free disk space on SRV-' + m);
   await dialog.getByRole('button', { name: 'Tomorrow 16:00', exact: true }).click();
   await expect(dialog.getByText(new RegExp(`^Creates a task for ${me.displayName}, due `))).toBeVisible();
   await dialog.getByRole('button', { name: 'Create task', exact: true }).click();
@@ -47,7 +51,8 @@ test('an alert is assigned as one task and the task opens its alert as it is now
   expect(again).toMatchObject({ status: 'EXISTING', task: { id: preview.task!.id } });
 
   // A colleague sees the task, not the way to a second one.
-  await signIn(page, 'Crm.Technician', `/alerts?alert=${alert!.id}`);
+  // Direct links open a modal that hides main from the accessibility tree.
+  await page.goto('/bff/dev-login?role=Crm.Technician&returnUrl=' + encodeURIComponent('/alerts?alert=' + alert!.id));
   const panel = page.getByRole('dialog', { name: `${m} disk almost full`, exact: true });
   await expect(panel.getByText(`${m} free disk space on SRV-${m}`)).toBeVisible();
   await expect(panel.getByRole('button', { name: 'Assign', exact: true })).toHaveCount(0);

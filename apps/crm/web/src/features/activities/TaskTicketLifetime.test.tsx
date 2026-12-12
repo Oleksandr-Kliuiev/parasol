@@ -4,7 +4,7 @@ import userEvent from '@testing-library/user-event';
 import { association, json, pageOf, renderTaskTicket, task, ticket } from './taskTicketTestFixture';
 
 afterEach(() => vi.unstubAllGlobals());
-const open = async () => userEvent.click(await screen.findByRole('button', { name: `Service ticket for ${task.subject}` }));
+const open = async () => userEvent.click(await screen.findByRole('button', { name: `Ticket & hours · ${task.subject}` }));
 
 it.each(['Change customer', 'Change employee', 'Change task', 'Drop Service'])('cancels an association read after %s and ignores its late content', async change => {
   let first = true; let signal!: AbortSignal; let finish!: (value: Response) => void;
@@ -53,6 +53,6 @@ it.each(['Change customer', 'Change employee', 'Change task', 'Drop write and ti
 
 it('returns keyboard focus to the task action after closing its dialog', async () => {
   vi.stubGlobal('fetch', vi.fn(async () => json(association()))); renderTaskTicket();
-  const trigger = screen.getByRole('button', { name: `Service ticket for ${task.subject}` }); trigger.focus(); await userEvent.keyboard('{Enter}');
+  const trigger = screen.getByRole('button', { name: `Ticket & hours · ${task.subject}` }); trigger.focus(); await userEvent.keyboard('{Enter}');
   await screen.findByRole('dialog'); await userEvent.keyboard('{Escape}'); await waitFor(() => expect(trigger).toHaveFocus());
 });

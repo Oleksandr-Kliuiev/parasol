@@ -5,7 +5,6 @@ import {
   DialogActions,
   DialogBody,
   DialogContent,
-  DialogSurface,
   DialogTitle,
   Dropdown,
   Field,
@@ -24,7 +23,7 @@ import {
   makeStyles,
   useRestoreFocusTarget,
 } from '@fluentui/react-components';
-import { Dialog } from '../../shared/components/Dialog';
+import { DraftDialog } from '../../shared/forms/DraftDialog';
 import { Add20Regular, Delete16Regular, Edit16Regular } from '@fluentui/react-icons';
 import { h } from '../../app/hearth';
 import { useTranslation } from 'react-i18next';
@@ -143,11 +142,9 @@ export function CustomFieldsAdminPage() {
         </ScrollTable>
       )}
 
-      <Dialog open={editing !== null} onOpenChange={(_, d) => !d.open && setEditing(null)}>
-        <DialogSurface>
+      <DraftDialog open={editing !== null} onDismiss={() => setEditing(null)}>
           {shown !== null && <FieldForm field={shown === 'new' ? undefined : shown} onClose={() => setEditing(null)} />}
-        </DialogSurface>
-      </Dialog>
+        </DraftDialog>
     </>
   );
 }
@@ -251,7 +248,7 @@ function FieldForm({ field, onClose }: { field?: CustomFieldDefinition; onClose:
           )}
         </DialogContent>
         <DialogActions>
-          <Button onClick={onClose}>{t('common.cancel')}</Button>
+          <Button data-dismiss-draft="" onClick={onClose}>{t('common.cancel')}</Button>
           <Button appearance="primary" type="submit" disabled={invalid || actions.save.isPending}>
             {t('common.save')}
           </Button>

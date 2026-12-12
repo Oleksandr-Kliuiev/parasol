@@ -96,5 +96,6 @@ export function useRefreshActions() {
   return useCallback((action?: VendorAction) => {
     if (action) client.setQueryData(actionKeys.one(action.id), action);
     void client.invalidateQueries({ queryKey: ['actions', 'log'] });
+    void client.invalidateQueries({ queryKey: ['integrations', 'connections'] });
   }, [client]);
 }

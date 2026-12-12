@@ -92,12 +92,15 @@ test('finance previews the yearly indexation before the prices change', async ({
   const start = new Date();
   start.setMonth(start.getMonth() - 6);
   const startDate = start.toISOString().slice(0, 10);
+  // Cover the indexation date without adding unrelated unlinked charges to later browsers' billing runs.
+  const end = new Date(start);
+  end.setUTCFullYear(end.getUTCFullYear() + 2);
   const contract = await api.post<{ id: string }>(page, '/api/v1/contracts', {
     organizationId: organization.id,
     title: `${m} Drift`,
     type: 'Msp',
     startDate,
-    endDate: null,
+    endDate: end.toISOString().slice(0, 10),
     autoRenew: false,
     renewalTermMonths: 0,
     noticePeriodDays: 90,

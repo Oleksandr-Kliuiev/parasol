@@ -40,7 +40,8 @@ public sealed record QuoteRequest(
     string? IntroText,
     string? TermsText,
     string? CustomerReference,
-    IReadOnlyList<QuoteLineRequest>? Lines);
+    IReadOnlyList<QuoteLineRequest>? Lines,
+    Guid? ClientRequestId = null);
 
 public sealed record RejectQuoteRequest(string Reason);
 
@@ -176,6 +177,7 @@ internal sealed class QuoteRequestValidator : AbstractValidator<QuoteRequest>
         RuleFor(x => x.IntroText).MaximumLength(4000);
         RuleFor(x => x.TermsText).MaximumLength(8000);
         RuleFor(x => x.CustomerReference).MaximumLength(128);
+        RuleFor(x => x.ClientRequestId).NotEqual(Guid.Empty);
         RuleFor(x => x.Lines).Must(lines => lines is null || lines.Count <= 200).WithMessage("A quote holds at most 200 lines.");
         RuleForEach(x => x.Lines).ChildRules(line =>
         {
@@ -183,6 +185,10 @@ internal sealed class QuoteRequestValidator : AbstractValidator<QuoteRequest>
             line.RuleFor(l => l.Description).MaximumLength(1000);
             line.RuleFor(l => l.Sku).MaximumLength(64);
             line.RuleFor(l => l.Quantity).GreaterThan(0).LessThanOrEqualTo(100_000);
+            line.RuleFor(l => l.UnitPrice).NotNull().When(l => l.ProductId is null);
+            line.RuleFor(l => l.Quantity).PrecisionScale(18, 2, true);
+            line.RuleFor(l => l.DiscountPct).PrecisionScale(5, 2, true);
+            line.RuleFor(l => l.UnitPrice).PrecisionScale(18, 2, true);
             line.RuleFor(l => l.UnitPrice).InclusiveBetween(0, 100_000_000).When(l => l.UnitPrice is not null);
             line.RuleFor(l => l.DiscountPct).InclusiveBetween(0, 100);
             line.RuleFor(l => l.VatRate).InclusiveBetween(0, 100).When(l => l.VatRate is not null);

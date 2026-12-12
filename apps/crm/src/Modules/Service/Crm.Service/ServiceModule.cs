@@ -97,8 +97,8 @@ public static class ServiceModule
     {
         var group = app.MapGroup("/api/v1/service").WithTags("Service");
 
-        group.MapGet("/work-tickets", async (Guid organizationId, int? limit, string? cursor, ITicketWorkApi tickets, CancellationToken ct) =>
-                (await tickets.ListAsync(organizationId, limit, cursor, ct)).ToHttpResult(Results.Ok))
+        group.MapGet("/work-tickets", async (Guid organizationId, int? limit, string? cursor, string? search, ITicketWorkApi tickets, CancellationToken ct) =>
+                (await tickets.ListAsync(organizationId, limit, cursor, ct, search)).ToHttpResult(Results.Ok))
             .RequirePermission(Permissions.ServiceRead);
 
         group.MapGet("/tickets", async (
@@ -126,13 +126,7 @@ public static class ServiceModule
                 // BR-SRV-01: recent 90 days by default; open tickets are always shown.
                 var since = time.GetUtcNow().AddDays(-Math.Clamp(days ?? 90, 1, 3650));
                 tickets = openOnly == true ? tickets.Where(t => t.IsOpen) : tickets.Where(t => t.IsOpen || t.CreatedAtSource >= since);
-                if (!string.IsNullOrWhiteSpace(search))
-                {
-                    var term = search.Trim();
-                    tickets = long.TryParse(term, out var number)
-                        ? tickets.Where(t => t.ExternalId == number)
-                        : tickets.Where(t => t.Title.Contains(term));
-                }
+                tickets = tickets.SearchTickets(search);
 
                 // Open first, newest first, then id (DEV-12): a page per request and the count of all, never a silent cut.
                 var total = await tickets.CountAsync(ct);
@@ -293,8 +287,8 @@ public static class ServiceModule
             .RequirePermission(Permissions.ServiceWrite);
 
         // FR-SRV-04: response and resolution against the SLA of the customer's contract, in support hours only.
-        group.MapGet("/sla-report", async (int year, int month, Guid? organizationId, SlaReportService service, CancellationToken ct) =>
-                (await service.GetAsync(year, month, organizationId, ct)).ToHttpResult(Results.Ok))
+        group.MapGet("/sla-report", async (int year, int month, Guid? organizationId, int? breachOffset, SlaReportService service, CancellationToken ct) =>
+                (await service.GetAsync(year, month, organizationId, breachOffset, ct)).ToHttpResult(Results.Ok))
             .RequirePermission(Permissions.ServiceRead);
 
         group.MapGet("/ticket-options", () => Results.Ok(new { priorities = CreateTicketRequestValidator.Priorities, types = CreateTicketRequestValidator.Types }))

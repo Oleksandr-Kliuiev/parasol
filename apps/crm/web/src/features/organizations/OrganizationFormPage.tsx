@@ -1,3 +1,4 @@
+import { FormIssues } from '../../shared/forms/FormIssues';
 import { useEffect, useMemo, useState } from 'react';
 import { useNavigate, useParams } from 'react-router';
 import { Controller, useForm, type FieldPath } from 'react-hook-form';
@@ -257,7 +258,7 @@ function OrganizationForm({ id, initial, etag, carried, onReload, onKeepMine }: 
     setValue,
     getValues,
     reset,
-    formState: { errors, isSubmitting, isDirty },
+    formState: { errors, isSubmitting, isDirty, isSubmitted },
   } = useForm<FormValues>({ resolver: zodResolver(schema), defaultValues: initial ? toFormValues(initial) : defaults, mode: 'onBlur' });
 
   const base = useMemo(() => (initial ? toFormValues(initial) : defaults), [initial]);
@@ -322,6 +323,7 @@ function OrganizationForm({ id, initial, etag, carried, onReload, onKeepMine }: 
       control={control}
       render={({ field, fieldState }) => (
         <Field
+          data-problem={fieldState.error ? name : undefined}
           label={label}
           required={props.required}
           hint={props.hint}
@@ -490,6 +492,7 @@ function OrganizationForm({ id, initial, etag, carried, onReload, onKeepMine }: 
             </div>
           </Panel>
 
+          <FormIssues errors={errors} section="organizations" submitted={isSubmitted} />
           <div className={styles.actions}>
             <Button onClick={() => navigate(cancelTo)}>{t('common.cancel')}</Button>
             <Button appearance="primary" type="submit" disabled={isSubmitting}>

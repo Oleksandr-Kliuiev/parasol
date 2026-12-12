@@ -20,7 +20,7 @@ namespace Crm.Sales.Features;
 /// Quotes (FR-SAL-03..05): the editor, the versions, the discount approval and the document that goes out. The prices of a
 /// version are resolved once and then frozen with it (BR-SAL-06).
 /// </summary>
-internal sealed class QuoteService(
+internal sealed partial class QuoteService(
     SalesDbContext db,
     ICustomersApi customers,
     ICatalogApi catalog,
@@ -201,117 +201,13 @@ internal sealed class QuoteService(
         return await ToDtoAsync(quote, ct);
     }
 
-    public async Task<Result<QuoteDto>> CreateAsync(QuoteRequest request, CancellationToken ct)
-    {
-        var owner = request.OwnerId ?? currentUser.UserId;
-        if (OwnerNotAllowed(owner, current: null) is { } notAllowed)
-        {
-            return notAllowed;
-        }
-
-        var template = await ResolveTemplateAsync(request, ct);
-        var validity = template?.ValidityDays ?? Settings.QuoteValidityDays;
-        var header = new QuoteHeader(
-            request.OrganizationId,
-            request.ContactId,
-            request.OpportunityId,
-            request.Title,
-            owner,
-            request.Language ?? template?.Language ?? "nb",
-            request.ValidUntil ?? Today.AddDays(Math.Max(validity, 1)),
-            request.TermMonths,
-            request.IntroText ?? template?.IntroText,
-            request.TermsText ?? template?.TermsText,
-            request.CustomerReference);
-
-        var created = Quote.Create(await db.NextQuoteNumberAsync(Today.Year, ct), header, Today);
-        if (!created.IsSuccess)
-        {
-            return created.Error!;
-        }
-
-        var quote = created.Value;
-        db.Quotes.Add(quote);
-        var lines = await ResolveLinesAsync(request.Lines, request.OrganizationId, ct);
-        if (!lines.IsSuccess)
-        {
-            return lines.Error!;
-        }
-
-        var replaced = quote.ReplaceLines(lines.Value);
-        if (!replaced.IsSuccess)
-        {
-            return replaced.Error!;
-        }
-
-        await db.SaveChangesAsync(ct);
-        return await ToDtoAsync(quote, ct);
-    }
-
-    public async Task<Result<QuoteDto>> UpdateAsync(Guid id, QuoteRequest request, string ifMatch, CancellationToken ct)
-    {
-        if (await LoadAsync(id, ct) is not { } quote)
-        {
-            return QuoteErrors.NotFound(id);
-        }
-
-        if (!db.ApplyIfMatch(quote, ifMatch))
-        {
-            return SalesErrors.InvalidETag;
-        }
-
-        // Leaving the owner out keeps it: a quote never loses its owner by omission (DEV-09).
-        var owner = request.OwnerId ?? quote.OwnerId;
-        if (OwnerNotAllowed(owner, quote.OwnerId) is { } notAllowed)
-        {
-            return notAllowed;
-        }
-
-        var header = new QuoteHeader(
-            request.OrganizationId,
-            request.ContactId,
-            request.OpportunityId,
-            request.Title,
-            owner,
-            request.Language ?? quote.Language,
-            request.ValidUntil ?? quote.ValidUntil,
-            request.TermMonths,
-            request.IntroText,
-            request.TermsText,
-            request.CustomerReference);
-
-        var updated = quote.Update(header, quote.IssuedOn);
-        if (!updated.IsSuccess)
-        {
-            return updated.Error!;
-        }
-
-        if (request.Lines is not null)
-        {
-            var lines = await ResolveLinesAsync(request.Lines, request.OrganizationId, ct);
-            if (!lines.IsSuccess)
-            {
-                return lines.Error!;
-            }
-
-            var replaced = quote.ReplaceLines(lines.Value);
-            if (!replaced.IsSuccess)
-            {
-                return replaced.Error!;
-            }
-        }
-
-        await db.SaveChangesAsync(ct);
-        return await ToDtoAsync(quote, ct);
-    }
-
     /// <summary>Releases the quote, or asks management for the discount first (BR-SAL-05).</summary>
-    public Task<Result<QuoteDto>> SubmitAsync(Guid id, CancellationToken ct) =>
-        ReleaseAsync(id, quote => quote.Submit(
+    public Task<Result<QuoteDto>> SubmitAsync(Guid id, string? ifMatch, CancellationToken ct) =>
+        ReleaseAsync(id, ifMatch, quote => quote.Submit(
             Settings.DiscountLimitPercent, currentUser.HasPermission(Permissions.SalesDiscountApprove), currentUser.UserId, time.GetUtcNow()), ct);
 
-    public Task<Result<QuoteDto>> ApproveAsync(Guid id, CancellationToken ct) =>
-        ReleaseAsync(id, quote => quote.Approve(currentUser.UserId, time.GetUtcNow()), ct);
+    public Task<Result<QuoteDto>> ApproveAsync(Guid id, string? ifMatch, CancellationToken ct) =>
+        ReleaseAsync(id, ifMatch, quote => quote.Approve(currentUser.UserId, time.GetUtcNow()), ct);
 
     public Task<Result<QuoteDto>> RejectAsync(Guid id, string reason, CancellationToken ct) =>
         MutateAsync(id, quote => quote.Reject(reason), ct);
@@ -523,11 +419,17 @@ internal sealed class QuoteService(
     /// A transition that may release the version (BR-SAL-05). Released, its document is frozen in the same transaction and
     /// then stored; if storage is away the document stays Preparing and the quote cannot be sent until it is stored (DEV-08).
     /// </summary>
-    private async Task<Result<QuoteDto>> ReleaseAsync(Guid id, Func<Quote, Result> change, CancellationToken ct)
+    private async Task<Result<QuoteDto>> ReleaseAsync(Guid id, string? ifMatch, Func<Quote, Result> change, CancellationToken ct)
     {
         if (await LoadAsync(id, ct) is not { } quote)
         {
             return QuoteErrors.NotFound(id);
+        }
+
+        if (ifMatch is not null)
+        {
+            if (!db.ApplyIfMatch(quote, ifMatch)) return SalesErrors.InvalidETag;
+            if (db.IsStale(quote)) return Error.PreconditionFailed("CONCURRENCY_CONFLICT", "The quote changed. Review it again before release.");
         }
 
         var result = change(quote);
@@ -603,15 +505,23 @@ internal sealed class QuoteService(
                 return Error.Validation("SAL_QUOTE_PRODUCT_NOT_FOUND", "One of the lines names a product that no longer exists.");
             }
 
-            var unitPrice = line.UnitPrice
-                            ?? (line.ProductId is { } id && prices.TryGetValue(id, out var price) ? price.UnitPrice : 0m);
+            var unitPrice = line.UnitPrice;
+            if (unitPrice is null && line.ProductId is { } id && prices.TryGetValue(id, out var price))
+            {
+                unitPrice = price.UnitPrice;
+            }
+
+            if (unitPrice is null)
+            {
+                return Error.Validation("SAL_QUOTE_PRICE_REQUIRED", "Enter a price or select a priced catalog item.");
+            }
             lines.Add(new QuoteLineData(
                 line.ProductId,
                 line.Sku ?? product?.Sku,
                 string.IsNullOrWhiteSpace(line.Name) ? product?.Name ?? string.Empty : line.Name,
                 line.Description,
                 line.Quantity,
-                unitPrice,
+                unitPrice.Value,
                 line.DiscountPct,
                 line.Recurrence,
                 line.VatRate ?? product?.VatRate ?? 25m));

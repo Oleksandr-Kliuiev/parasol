@@ -8,10 +8,9 @@ test('My day shortcuts reach assigned work and return by keyboard without reread
   const customer = await createOrganization(page, { name: marker('Day sections ') });
   const employee = await api.get<{ id: string }>(page, '/bff/user');
   const subject = marker('Synthetic direct day task ');
-  // Without a due date: the shared employee collects open tasks from other specs, tasks without a due date come first and
-  // the newest of them leads, so this task stays on the first page of ten. It is closed at the end, adding none to the pile.
+  // A deliberately early deadline keeps this fixture on page one of the shared employee's due-first queue.
   const task = await api.post<{ id: string; etag: string }>(page, '/api/v1/activities/', { type: 'Task', organizationId: customer.id, subject,
-    body: null, priority: 'Normal', assigneeId: employee.id, dueAt: null, addToCalendar: false });
+    body: null, priority: 'Normal', assigneeId: employee.id, dueAt: '2020-01-02T08:00:00Z', addToCalendar: false });
   const reads = { tasks: 0 };
   page.on('request', request => {
     const url = new URL(request.url());

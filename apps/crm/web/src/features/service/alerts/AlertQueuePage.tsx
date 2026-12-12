@@ -42,10 +42,14 @@ function Queue() {
   const debounced = useDebouncedValue(search.trim());
   const state = params.get('state') === 'resolved' ? 'Resolved' : 'Open';
   const severity = severityParam[params.get('severity') ?? ''] ?? null;
+  const canReadCustomers = useCan(Permissions.customersRead);
   const organizationId = params.get('customer');
   const filters = { state, severity, organizationId, search: debounced } as const;
-  const queue = useAlertQueue(filters);
-  const links = useAlertTaskLinks(pageIds(queue.pages));
+  // A manual refresh starts a new first page and its matching task lookup even when all ids are unchanged.
+  const [revision, setRevision] = useState(() => crypto.randomUUID());
+  const queue = useAlertQueue(filters, revision);
+  const refresh = () => setRevision(crypto.randomUUID());
+  const links = useAlertTaskLinks(pageIds(queue.pages), true, revision);
   const filtered = severity !== null || organizationId !== null || debounced !== '';
 
   const setParam = (key: string, value: string | null) => {
@@ -77,7 +81,7 @@ function Queue() {
       // How fresh the stored alerts are, from the same answer as the rows: no time is shown while a new read is under way.
       meta={queue.reads && !queue.error && !(queue.isFetching && !queue.isFetchingNextPage) && <AlertReadLine reads={queue.reads} />}
       actions={<Button icon={<ArrowClockwise20Regular />} aria-label={t('alerts.refresh')} disabled={queue.isFetching} disabledFocusable={queue.isFetching}
-        onClick={() => void queue.refetch()}>{t('common.refresh')}</Button>} />
+        onClick={refresh}>{t('common.refresh')}</Button>} />
     <Toolbar label={t('alerts.filters')}>
       <FilterField kind="search" label={t('alerts.search')}>
         <SearchBox value={search} onChange={(_, d) => setSearch(d.value)} placeholder={t('alerts.search')} />
@@ -89,11 +93,12 @@ function Queue() {
         onChange={(value) => setParam('severity', value ? value.toLowerCase() : null)}
         options={[{ value: '', label: t('alerts.allSeverities') },
           ...alertSeverities.map((value) => ({ value, label: t(`service.severities.${value}`), dot: value === 'Critical' ? h.ember : h.saffron }))]} />
-      <FilterField label={t('alerts.customerFilter')}>
+      {!canReadCustomers && organizationId && <Button onClick={() => setParam('customer', null)}>{t('alerts.customerFilter')} ×</Button>}
+      {canReadCustomers && <FilterField label={t('alerts.customerFilter')}>
         <AlertCustomerFilter value={organizationId} onChange={(id) => setParam('customer', id)} />
-      </FilterField>
+      </FilterField>}
     </Toolbar>
-    {queue.error ? <ErrorState error={queue.error} onRetry={() => void queue.refetch()} /> : queue.isPending
+    {queue.error ? <ErrorState error={queue.error} onRetry={refresh} /> : queue.isPending
       ? <Skeleton aria-label={t('common.loading')}><SkeletonItem size={48} /></Skeleton>
       : <>
         {/* The counts are of everything the filters match, read with the list (DEV-12). */}

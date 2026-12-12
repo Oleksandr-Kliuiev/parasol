@@ -1,3 +1,4 @@
+import { CheckFailure } from '../../shared/components/CheckFailure';
 import { Badge, Button, Skeleton, SkeletonItem, Text, makeStyles } from '@fluentui/react-components';
 import { Link16Regular, LinkDismiss24Regular } from '@fluentui/react-icons';
 import { h } from '../../app/hearth';
@@ -57,9 +58,10 @@ export function LinkedSystemsPanel({ entityId, entityType = 'Organization', empt
   const actions = useIntegrationActions();
 
   const linkedSystems = new Set((links.data ?? []).map((l) => l.system));
-  const creatable = entityType !== 'Organization' ? [] : (capabilities.data ?? []).filter((c) => c.canCreateOrganization && !linkedSystems.has(c.system));
+  const creatable = !links.isSuccess || links.isFetching || !capabilities.isSuccess || entityType !== 'Organization' ? [] : (capabilities.data ?? []).filter((c) => c.canCreateOrganization && !linkedSystems.has(c.system));
 
   const create = async (system: string) => {
+    if (!creatable.some(item => item.system === system)) return;
     try {
       await actions.exportOrganization.mutateAsync({ system, organizationId });
       notify(t('linkedSystems.queued', { system: systemName(t, system) }), 'info');
@@ -76,7 +78,9 @@ export function LinkedSystemsPanel({ entityId, entityType = 'Organization', empt
           <SkeletonItem />
         </Skeleton>
       )}
-      {links.data?.length === 0 && <EmptyState message={emptyHint ?? t('linkedSystems.empty')} icon={<LinkDismiss24Regular />} />}
+      {links.error && <CheckFailure message={t('portal.linksError')} retry={links.refetch} updated={links.dataUpdatedAt} />}
+      {capabilities.error && <CheckFailure message={t('portal.checkFailed')} retry={capabilities.refetch} />}
+      {!links.error && links.data?.length === 0 && <EmptyState message={emptyHint ?? t('linkedSystems.empty')} icon={<LinkDismiss24Regular />} />}
       <ul className={styles.list}>
         {links.data?.map((l) => (
           <li key={l.id} className={styles.item}>

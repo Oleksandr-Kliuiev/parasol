@@ -26,6 +26,40 @@ public class QuotesApiTests(CrmWebFactory factory)
         DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(DateTimeOffset.UtcNow, TimeZoneInfo.FindSystemTimeZoneById("Europe/Oslo")).DateTime);
 
     [Fact]
+    public async Task A_quote_request_is_recoverable_and_release_checks_even_a_line_only_change()
+    {
+        var sales = factory.ClientAs(CrmRoles.Sales, userKey: "quote-receipts");
+        var other = factory.ClientAs(CrmRoles.Admin, userKey: "another-employee");
+        var organizationId = await sales.CreateOrganizationAsync(new { name = "Receipt AS", status = "Prospect", orgNumber = TestData.OrgNumber() });
+        var clientRequestId = Guid.NewGuid();
+        object Draft(decimal? unitPrice) => new
+        {
+            organizationId, clientRequestId, title = "Review", termMonths = 12,
+            lines = new[] { new { name = "Service", quantity = 1, unitPrice, recurrence = "Monthly" } },
+        };
+
+        var url = $"{Sales}/quotes";
+        var receipt = $"{url}/receipts/{clientRequestId}";
+        (await sales.PostAsJsonAsync(url, Draft(null))).StatusCode.ShouldBe(HttpStatusCode.BadRequest);
+        (await sales.PostAsJsonAsync(url, Draft(1.234m))).StatusCode.ShouldBe(HttpStatusCode.BadRequest);
+        (await sales.GetAsync(receipt)).StatusCode.ShouldBe(HttpStatusCode.NotFound);
+        var created = await (await sales.PostAsJsonAsync(url, Draft(0))).ReadJsonAsync();
+        var id = created.GetProperty("id").GetGuid();
+        var original = created.GetProperty("etag").GetString()!;
+        (await sales.PostAsJsonAsync(url, Draft(100))).StatusCode.ShouldBe(HttpStatusCode.Conflict);
+        (await sales.GetFromJsonAsync<JsonElement>(receipt)).GetProperty("id").GetGuid().ShouldBe(id);
+        (await other.GetAsync(receipt)).StatusCode.ShouldBe(HttpStatusCode.NotFound);
+        var updated = await (await sales.PutWithETagAsync($"{url}/{id}", Draft(1250), original)).ReadJsonAsync();
+        var latest = updated.GetProperty("etag").GetString()!;
+        latest.ShouldNotBe(original);
+        var submit = $"{url}/{id}/submit";
+        (await sales.PostWithETagAsync(submit, new { }, original)).StatusCode.ShouldBe(HttpStatusCode.PreconditionFailed);
+        var ready = await (await sales.PostWithETagAsync(submit, new { }, latest)).ReadJsonAsync();
+        ready.GetProperty("status").GetString().ShouldBe("Ready");
+        ready.GetProperty("lines")[0].GetProperty("unitPrice").GetDecimal().ShouldBe(1250);
+    }
+
+    [Fact]
     public async Task A_quote_with_an_extra_discount_waits_for_management_and_then_becomes_a_contract()
     {
         var sales = factory.ClientAs(CrmRoles.Sales, userKey: "quote-sales");

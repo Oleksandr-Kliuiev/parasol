@@ -59,7 +59,8 @@ public sealed class VendorActionReader(
 
     public bool MaySee(VendorAction action) =>
         user.HasPermission(Permissions.IntegrationsManage) || handlers.Any(h =>
-            h.System == action.System && h.Kind == action.Kind && h.TargetType == action.TargetType && user.HasPermission(h.ReadPermission));
+            h.System == action.System && h.Kind == action.Kind && h.TargetType == action.TargetType && user.HasPermission(h.ReadPermission)
+            && (!h.OwnerOnly || action.RequestedBy == user.UserId));
 
     /// <param name="state"><c>attention</c> (uncertain), <c>waiting</c> (not sent yet) or empty for every action.</param>
     public async Task<Result<VendorActionPage>> ListAsync(
@@ -114,6 +115,12 @@ public sealed class VendorActionReader(
             counts.Where(c => c.Key == VendorActionStatus.Uncertain).Sum(c => c.Count), counts.Where(c => Waiting.Contains(c.Key)).Sum(c => c.Count));
     }
 
+    // A command receipt belongs to its author, even when the reader may see the entire log.
+    public async Task<Result<VendorActionItem>> ByCommandAsync(Guid commandKey, CancellationToken ct) =>
+        user.UserId is { } employee && await Visible().SingleOrDefaultAsync(a => a.RequestedBy == employee && a.CommandKey == commandKey, ct) is { } action
+            ? await ItemAsync(action, ct)
+            : Error.NotFound("VND_NOT_FOUND", "The action was not found.");
+
     public async Task<Result<VendorActionItem>> GetAsync(Guid id, CancellationToken ct) =>
         await Visible().SingleOrDefaultAsync(a => a.Id == id, ct) is { } action
             ? await ItemAsync(action, ct)
@@ -130,8 +137,12 @@ public sealed class VendorActionReader(
             return actions;
         }
 
-        var kinds = handlers.Where(h => user.HasPermission(h.ReadPermission)).Select(h => $"{h.System}/{h.Kind}").Distinct().ToList();
-        return actions.Where(a => kinds.Contains(a.System + "/" + a.Kind));
+        var allowed = handlers.Where(h => user.HasPermission(h.ReadPermission)).ToArray();
+        var kinds = allowed.Where(h => !h.OwnerOnly).Select(h => $"{h.System}/{h.Kind}").Distinct().ToList();
+        var personal = allowed.Where(h => h.OwnerOnly).Select(h => $"{h.System}/{h.Kind}").Distinct().ToList();
+        var employee = user.UserId;
+        return actions.Where(a => kinds.Contains(a.System + "/" + a.Kind)
+            || (a.RequestedBy == employee && personal.Contains(a.System + "/" + a.Kind)));
     }
 
     private async Task<IReadOnlyList<VendorActionItem>> ItemsAsync(List<VendorAction> rows, CancellationToken ct)

@@ -4,7 +4,6 @@ import {
   DialogActions,
   DialogBody,
   DialogContent,
-  DialogSurface,
   DialogTitle,
   Field,
   Input,
@@ -12,7 +11,7 @@ import {
   Textarea,
   makeStyles,
 } from '@fluentui/react-components';
-import { Dialog } from '../../shared/components/Dialog';
+import { DraftDialog } from '../../shared/forms/DraftDialog';
 import { useTranslation } from 'react-i18next';
 import { h } from '../../app/hearth';
 import { UserPicker } from '../../shared/components/UserPicker';
@@ -44,8 +43,7 @@ export function TransferQuoteDialog({
   const unchanged = owner !== null && owner.id === quote.owner?.id;
 
   return (
-    <Dialog open onOpenChange={(_, d) => !d.open && onClose()}>
-      <DialogSurface>
+    <DraftDialog open onDismiss={() => onClose()}>
         <DialogBody>
           <DialogTitle>{t('quotes.transfer.title', { number: quote.number })}</DialogTitle>
           <DialogContent>
@@ -56,7 +54,7 @@ export function TransferQuoteDialog({
             {leavesScope && <p>{t('quotes.transfer.leavesScope')}</p>}
           </DialogContent>
           <DialogActions>
-            <Button appearance="secondary" onClick={onClose}>
+            <Button appearance="secondary" data-dismiss-draft="" onClick={onClose}>
               {t('common.cancel')}
             </Button>
             <Button appearance="primary" disabled={pending || owner === null || unchanged} onClick={() => owner && onTransfer(owner)}>
@@ -64,8 +62,7 @@ export function TransferQuoteDialog({
             </Button>
           </DialogActions>
         </DialogBody>
-      </DialogSurface>
-    </Dialog>
+      </DraftDialog>
   );
 }
 
@@ -92,8 +89,7 @@ export function SendQuoteDialog({
   const [message, setMessage] = useState('');
 
   return (
-    <Dialog open onOpenChange={(_, d) => !d.open && onClose()}>
-      <DialogSurface>
+    <DraftDialog open onDismiss={() => onClose()}>
         <DialogBody>
           <DialogTitle>{t('quotes.sendTitle', { number: quote.number })}</DialogTitle>
           <DialogContent>
@@ -114,7 +110,7 @@ export function SendQuoteDialog({
             <Text className={styles.muted}>{t('quotes.sendExplainer')}</Text>
           </DialogContent>
           <DialogActions>
-            <Button appearance="secondary" onClick={onClose}>
+            <Button appearance="secondary" data-dismiss-draft="" onClick={onClose}>
               {t('common.cancel')}
             </Button>
             <Button
@@ -137,8 +133,7 @@ export function SendQuoteDialog({
             </Button>
           </DialogActions>
         </DialogBody>
-      </DialogSurface>
-    </Dialog>
+      </DraftDialog>
   );
 }
 
@@ -161,8 +156,7 @@ export function ReasonDialog({
   const [reason, setReason] = useState('');
 
   return (
-    <Dialog open onOpenChange={(_, d) => !d.open && onClose()}>
-      <DialogSurface>
+    <DraftDialog open onDismiss={() => onClose()}>
         <DialogBody>
           <DialogTitle>{title}</DialogTitle>
           <DialogContent>
@@ -171,7 +165,7 @@ export function ReasonDialog({
             </Field>
           </DialogContent>
           <DialogActions>
-            <Button appearance="secondary" onClick={onClose}>
+            <Button appearance="secondary" data-dismiss-draft="" onClick={onClose}>
               {t('common.cancel')}
             </Button>
             <Button appearance="primary" disabled={required && reason.trim() === ''} onClick={() => void onSubmit(reason)}>
@@ -179,7 +173,6 @@ export function ReasonDialog({
             </Button>
           </DialogActions>
         </DialogBody>
-      </DialogSurface>
-    </Dialog>
+      </DraftDialog>
   );
 }

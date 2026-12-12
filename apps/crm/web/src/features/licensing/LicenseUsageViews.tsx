@@ -4,7 +4,6 @@ import {
   DialogActions,
   DialogBody,
   DialogContent,
-  DialogSurface,
   DialogTitle,
   Dropdown,
   Field,
@@ -24,7 +23,7 @@ import {
   mergeClasses,
   useRestoreFocusTarget,
 } from '@fluentui/react-components';
-import { Dialog } from '../../shared/components/Dialog';
+import { DraftDialog } from '../../shared/forms/DraftDialog';
 import { ArrowTrending16Regular, ArrowUpload20Regular, DataUsage24Regular, Key16Regular, Money16Regular, Receipt16Regular, Receipt24Regular } from '@fluentui/react-icons';
 import { h } from '../../app/hearth';
 import { StatGrid, StatTile } from '../../shared/components/KpiTile';
@@ -250,9 +249,7 @@ export function ReconciliationView() {
         </>
       )}
 
-      <Dialog open={importing} onOpenChange={(_, d) => !d.open && setImporting(false)}>
-        <DialogSurface><MsBillingImportForm onClose={() => setImporting(false)} /></DialogSurface>
-      </Dialog>
+      <DraftDialog open={importing} onDismiss={() => setImporting(false)}><MsBillingImportForm onClose={() => setImporting(false)} /></DraftDialog>
     </>
   );
 }
@@ -325,7 +322,7 @@ function MsBillingImportForm({ onClose }: { onClose: () => void }) {
         )}
       </DialogContent>
       <DialogActions>
-        <Button onClick={onClose}>{t('common.cancel')}</Button>
+        <Button data-dismiss-draft="" onClick={onClose}>{t('common.cancel')}</Button>
         <Button onClick={() => void run(true)} disabled={!csv.trim() || importLines.isPending}>
           {t('licenses.preview')}
         </Button>

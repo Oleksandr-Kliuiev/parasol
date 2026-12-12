@@ -1,6 +1,6 @@
-import { useEffect, useId, useRef, useState } from 'react';
+import { lazy, Suspense, useEffect, useId, useRef, useState } from 'react';
 import {
-  Button, DialogActions, DialogBody, DialogContent, DialogSurface, DialogTitle, Field, Input, MessageBar, MessageBarBody, Spinner, Text,
+  Button, DialogActions, DialogBody, DialogContent, DialogTitle, Field, Input, MessageBar, MessageBarBody, Spinner, Text,
   ToggleButton, makeStyles,
 } from '@fluentui/react-components';
 import { useQueryClient } from '@tanstack/react-query';
@@ -8,8 +8,8 @@ import { useTranslation } from 'react-i18next';
 import { ApiError } from '../../../api/client';
 import type { UserRef } from '../../../api/types';
 import { h } from '../../../app/hearth';
-import { currentUserQueryKey } from '../../../auth/CurrentUserContext';
-import { Dialog } from '../../../shared/components/Dialog';
+import { Permissions, currentUserQueryKey } from '../../../auth/CurrentUserContext';
+import { DraftDialog } from '../../../shared/forms/DraftDialog';
 import { UserPicker } from '../../../shared/components/UserPicker';
 import { formatDateTime } from '../../../shared/utils/format';
 import { activityKeys } from '../../activities/api';
@@ -18,6 +18,8 @@ import { AlertAge, AlertSeverityBadge } from './AlertBits';
 import { AlertReadError, AlertTaskSummary } from './AlertTaskBits';
 import { createAlertTask, useAlertTaskAccess, useAlertTaskPreview, type AlertTask, type AlertTaskOutcome } from './alertTasks';
 import { sourceName } from './alertText';
+
+const TaskTicketDialog = lazy(() => import('../../activities/TaskTicketContent'));
 import { dueIn, dueIso, dueShortcuts } from './dueDates';
 
 const subjectLength = 256;
@@ -62,6 +64,8 @@ export function AlertTaskDialog({ alertId, onClose, onTask }: {
   const [subject, setSubject] = useState<string | null>(null);
   const [dueAt, setDueAt] = useState('');
   const [busy, setBusy] = useState(false);
+  const [quick, setQuick] = useState<{ task: AlertTask; name: string } | null>(null);
+  const canLog = write && (user.permissions.includes(Permissions.timeOwn) || user.permissions.includes(Permissions.timeManage));
   const [outcome, setOutcome] = useState<AlertTaskOutcome | null>(null);
   const [issue, setIssue] = useState<Issue | null>(null);
   const [fieldErrors, setFieldErrors] = useState<{ subject?: string; assignee?: string }>({});
@@ -113,8 +117,13 @@ export function AlertTaskDialog({ alertId, onClose, onTask }: {
     }
   };
 
-  return <Dialog open onOpenChange={(_, d) => { if (!d.open && !busy) onClose(); }}>
-    <DialogSurface><DialogBody>
+  if (quick && canLog) return <Suspense fallback={<Spinner size="small" label={t('common.loading')} />}>
+    <TaskTicketDialog quick canWrite canLogTime scope={JSON.stringify([user.id, user.permissions, quick.task.organizationId, quick.task.id])}
+      activity={{ id: quick.task.id, organizationId: quick.task.organizationId, organizationName: quick.name, subject: quick.task.subject ?? '' }}
+      onAssociationSaved={() => { void client.invalidateQueries({ queryKey: activityKeys.all }); }} onClose={onClose} />
+  </Suspense>;
+
+  return <DraftDialog open busy={busy} dirty={task ? false : undefined} onDismiss={() => onClose()}><DialogBody>
       <DialogTitle>{t('alerts.dialog.title')}</DialogTitle>
       <DialogContent className={layout.content}>
         {preview.isFetching && <Spinner size="small" label={t('alerts.detail.loading')} />}
@@ -177,12 +186,13 @@ export function AlertTaskDialog({ alertId, onClose, onTask }: {
         </div>}
       </DialogContent>
       <DialogActions>
-        <Button ref={closeButton} disabled={busy} onClick={onClose}>{t('common.close')}</Button>
+        <Button ref={closeButton} disabled={busy} data-dismiss-draft="" onClick={onClose}>{t('common.close')}</Button>
         {(issue || preview.isError) && <Button disabled={busy || preview.isFetching} onClick={readAgain}>{t('alerts.dialog.readAgain')}</Button>}
+        {view && task?.isAvailable && task.status === 'Open' && canLog && <Button appearance="primary"
+          onClick={() => setQuick({ task, name: view.alert.organizationName ?? task.organizationId })}>{t('portal.chooseTime')}</Button>}
         {view?.canCreate && !task && !outcome && <Button appearance="primary" disabled={!canCreate} disabledFocusable={busy}
           aria-describedby={canCreate ? summaryId : undefined} onClick={() => void create()}>
           {busy ? t('alerts.dialog.creating') : t('alerts.dialog.create')}</Button>}
       </DialogActions>
-    </DialogBody></DialogSurface>
-  </Dialog>;
+    </DialogBody></DraftDialog>;
 }

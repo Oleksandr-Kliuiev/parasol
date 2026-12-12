@@ -1,4 +1,4 @@
-import { useInfiniteQuery, useMutation, useQueries, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api, query } from '../../api/client';
 import { organizationStatuses } from '../../api/types';
 import type {
@@ -25,6 +25,7 @@ export interface OrganizationFilters {
   status?: OrganizationStatus | null;
   accountManagerId?: string | null;
   limit?: number;
+  warningsOnly?: boolean;
 }
 
 export function useOrganizations(filters: OrganizationFilters) {
@@ -34,7 +35,7 @@ export function useOrganizations(filters: OrganizationFilters) {
     queryFn: async ({ pageParam, signal }) =>
       (
         await api.get<PagedResult<OrganizationListItem>>(
-          `${BASE}${query({ search: filters.search, status: filters.status, accountManagerId: filters.accountManagerId, limit: filters.limit, cursor: pageParam })}`,
+          `${BASE}${query({ search: filters.search, status: filters.status, accountManagerId: filters.accountManagerId, limit: filters.limit, warningsOnly: filters.warningsOnly, cursor: pageParam })}`,
           signal,
         )
       ).data,
@@ -42,22 +43,17 @@ export function useOrganizations(filters: OrganizationFilters) {
   });
 }
 
-/**
- * How many organizations of each status match the search, for the counts on the status filters: one read per status
- * that asks for a single row and keeps only the list's total. Null until every count is known.
- */
-export function useOrganizationCounts(search: string): Record<OrganizationStatus, number> | null {
-  const counts = useQueries({
-    queries: organizationStatuses.map((status) => ({
-      queryKey: [...organizationKeys.all, 'count', { search, status }] as const,
-      queryFn: async ({ signal }: { signal: AbortSignal }) =>
-        (await api.get<PagedResult<OrganizationListItem>>(`${BASE}${query({ search, status, limit: 1 })}`, signal)).data.totalCount ?? null,
-      staleTime: 30_000,
-    })),
+// All statuses share the same search/owner scope. Selecting a chip only changes the list.
+export function useOrganizationCounts({ search, accountManagerId }: OrganizationFilters) {
+  return useQuery({
+    queryKey: [...organizationKeys.all, 'counts', { search, accountManagerId }],
+    queryFn: async ({ signal }) => {
+      const { data } = await api.get<Record<OrganizationStatus, number>>(BASE + '/counts' + query({ search, accountManagerId }), signal);
+      if (!organizationStatuses.every(status => Number.isSafeInteger(data?.[status]) && data[status] >= 0)) throw new Error('Invalid organization counts');
+      return data;
+    },
+    staleTime: 30_000,
   });
-  const values = counts.map((count) => count.data);
-  if (values.some((value) => typeof value !== 'number')) return null;
-  return Object.fromEntries(organizationStatuses.map((status, i) => [status, values[i]])) as Record<OrganizationStatus, number>;
 }
 
 export function useOrganization(id: string | undefined) {

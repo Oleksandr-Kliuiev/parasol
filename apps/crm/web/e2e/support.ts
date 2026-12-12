@@ -10,7 +10,7 @@ export async function signIn(page: Page, role: Role, returnUrl = '/') {
 
 /**
  * Pages My tasks (Load more) until `target`, a control of this test's own task row, shows. The shared employees of the
- * development sign-in collect open tasks from every run, and tasks without a due date sort first, so a test's task is
+ * development sign-in collect open tasks from every run, with undated tasks after deadlines, so a test's task is
  * not reliably on the first page of ten.
  */
 export async function showInMyTasks(page: Page, target: Locator) {
@@ -165,4 +165,27 @@ export async function collectedBillingRun(page: Page, notes: string): Promise<{ 
   const run = await reserveBillingRun(page, notes);
   await api.runCommand(page, run.id, 'collect');
   return run;
+}
+
+/** Own a real line even on a fresh database with no pending charges from other scenarios. */
+export async function pilotRun(page: Page, m: string) {
+  await signIn(page, 'Crm.Admin');
+  // The run is created first: that claims its month before anything depends on it.
+  const run = await reserveBillingRun(page, m);
+  const number = orgNumber();
+  const organization = await createOrganization(page, { name: `${m} Pilot AS`, status: 'Customer', orgNumber: number });
+  const product = await api.post<{ id: string }>(page, '/api/v1/catalog/products', {
+    sku: `${m}-MSP`, name: `${m} Managed services`, type: 'ManagedService', businessLine: 'Atera', unit: 'Piece',
+    billingPeriod: 'Monthly', vatRate: 25, listPrice: 750, unitCost: 300,
+  });
+  const contract = await api.post<{ id: string }>(page, '/api/v1/contracts', {
+    organizationId: organization.id, title: `${m} Avtale`, type: 'Msp', startDate: run.start, endDate: periodEnd(run), autoRenew: false,
+    renewalTermMonths: 0, noticePeriodDays: 30, invoiceFrequency: 'Monthly', invoiceTiming: 'InAdvance', indexation: false,
+  });
+  await api.post(page, `/api/v1/contracts/${contract.id}/lines`, { productId: product.id, quantityModel: 'Fixed', quantity: 2, unitPrice: 750, validFrom: run.start });
+  await api.post(page, `/api/v1/contracts/${contract.id}/activate`);
+
+  await signIn(page, 'Crm.Finance');
+  await api.runCommand(page, run.id, 'collect');
+  return { run, number };
 }

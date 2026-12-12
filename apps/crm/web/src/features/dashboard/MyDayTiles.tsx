@@ -1,12 +1,11 @@
 import { AlertUrgent20Regular, Clock20Regular, CalendarClock20Regular, Receipt20Regular, TaskListSquareLtr20Regular, Warning20Regular } from '@fluentui/react-icons';
+import { Button } from '@fluentui/react-components';
 import { useTranslation } from 'react-i18next';
-import type { PagedResult } from '../../api/types';
 import { Permissions, useCan, useCurrentUser } from '../../auth/CurrentUserContext';
 import { KpiRow, KpiTile } from '../../shared/components/KpiTile';
 import { formatMoney, formatNumber, todayIso } from '../../shared/utils/format';
 import { addDays, startOfWeek } from '../../shared/utils/week';
-import { useCachedQueryData } from '../../shared/utils/useCachedQueryData';
-import type { Activity } from '../activities/types';
+import type { TaskSummary } from '../activities/MyTasksPanel';
 import { useInvoices } from '../billing/api';
 import { useReminders } from '../contracts/api';
 import { useAllTimeEntries } from '../time/api';
@@ -15,10 +14,11 @@ import { tileOrder, type MyDayProfile, type Tile } from './myDayProfile';
 import { useUrgentAlertsAnswer } from './urgentAlerts';
 
 /**
- * Four key figures above the panels. The alert and task figures read the panels' own query results from the cache (the
- * panels own the request, its refresh and its errors), so the tiles add no reads and never show a number the panel does not.
+ * The task panel publishes its latest total, including later pages and refresh failures. The tiles add no reads.
  */
-export function MyDayTiles({ profile, organizations, warnings }: { profile: MyDayProfile; organizations: number; warnings: number }) {
+export function MyDayTiles({ profile, organizations, warnings, summary, registryFailed }: {
+  summary?: TaskSummary; profile: MyDayProfile; organizations?: number | null; warnings?: number | null; registryFailed?: boolean;
+}) {
   const { t } = useTranslation();
   const user = useCurrentUser();
   const permissionsKey = JSON.stringify([...user.permissions].sort());
@@ -31,10 +31,10 @@ export function MyDayTiles({ profile, organizations, warnings }: { profile: MyDa
   const monday = startOfWeek(todayIso());
 
   const alerts = useUrgentAlertsAnswer(user.id, permissionsKey);
-  const tasks = useCachedQueryData<{ page: PagedResult<Activity> }>(['activities', 'personal', user.id, permissionsKey]);
+  const tasks = summary?.employeeId === user.id && summary.permissionsKey === permissionsKey ? summary : undefined;
   const week = useAllTimeEntries({ from: monday, to: addDays(monday, 6), mine: true }, canTime);
   const reminders = useReminders({ mine: true }, canContracts);
-  const overdue = useInvoices({ overdueOnly: true, limit: 1 }, canBilling);
+  const overdue = useInvoices({ overdueOnly: true, limit: 1 }, canBilling && profile === 'finance');
 
   const pending = t('myDay.loadingValue');
   // Zero critical alerts means something only once a source has been read; until then, and after a failed read, the tile says so.
@@ -60,8 +60,8 @@ export function MyDayTiles({ profile, organizations, warnings }: { profile: MyDa
         tone="iris"
         icon={<TaskListSquareLtr20Regular />}
         label={t('myDay.kpi.tasks')}
-        value={tasks ? formatNumber(tasks.page.totalCount) : pending}
-        foot={t('myDay.kpi.tasksFoot')}
+        value={tasks?.failed ? '—' : tasks?.total != null ? formatNumber(tasks.total) : pending}
+        foot={t(tasks?.failed ? 'portal.unavailable' : 'myDay.kpi.tasksFoot')}
         to="?section=tasks#my-day-tasks"
       />
     ),
@@ -71,9 +71,10 @@ export function MyDayTiles({ profile, organizations, warnings }: { profile: MyDa
         tone="spruce"
         icon={<Clock20Regular />}
         label={t('myDay.kpi.hours')}
-        value={week.data ? t('myDay.kpi.hoursValue', { hours: formatNumber(week.data.summary.hours) }) : pending}
-        foot={week.data ? t('myDay.kpi.hoursFoot', { billable: formatNumber(week.data.summary.billableHours), fresh: formatNumber(week.data.summary.newHours) }) : pending}
-        to="/time"
+        value={week.isError ? '—' : week.data ? t('myDay.kpi.hoursValue', { hours: formatNumber(week.data.summary.hours) }) : pending}
+        foot={week.isError ? <>{t('portal.unavailable')} <Button size="small" disabled={week.isFetching}
+          onClick={() => void week.refetch()}>{t('common.retry')}</Button></> : week.data ? t('myDay.kpi.hoursFoot', { billable: formatNumber(week.data.summary.billableHours), fresh: formatNumber(week.data.summary.newHours) }) : pending}
+        to={week.isError ? undefined : '/time'}
       />
     ),
     reminders: canContracts && (
@@ -82,9 +83,10 @@ export function MyDayTiles({ profile, organizations, warnings }: { profile: MyDa
         tone="saffron"
         icon={<CalendarClock20Regular />}
         label={t('myDay.kpi.reminders')}
-        value={reminders.total !== null ? formatNumber(reminders.total) : pending}
-        foot={t('myDay.kpi.remindersFoot')}
-        to="/contracts"
+        value={reminders.isError ? '—' : reminders.total !== null ? formatNumber(reminders.total) : pending}
+        foot={reminders.isError ? <>{t('portal.unavailable')} <Button size="small" disabled={reminders.isFetching}
+          onClick={() => void reminders.refetch()}>{t('common.retry')}</Button></> : t('myDay.kpi.remindersFoot')}
+        to={reminders.isError ? undefined : '/contracts'}
       />
     ),
     overdue: canBilling && (
@@ -92,9 +94,10 @@ export function MyDayTiles({ profile, organizations, warnings }: { profile: MyDa
         key="overdue"
         icon={<Receipt20Regular />}
         label={t('myDay.kpi.overdue')}
-        value={overdue.data ? formatNumber(overdue.data.count) : pending}
-        foot={overdue.data && canMoney ? t('myDay.kpi.overdueFoot', { amount: formatMoney(overdue.data.overdue) }) : t('myDay.kpi.overdueOpen')}
-        to="/billing/invoices?overdue=true"
+        value={overdue.isError ? '—' : overdue.data ? formatNumber(overdue.data.count) : pending}
+        foot={overdue.isError ? <>{t('portal.unavailable')} <Button size="small" disabled={overdue.isFetching}
+          onClick={() => void overdue.refetch()}>{t('common.retry')}</Button></> : overdue.data && canMoney ? t('myDay.kpi.overdueFoot', { amount: formatMoney(overdue.data.overdue) }) : t('myDay.kpi.overdueOpen')}
+        to={overdue.isError ? undefined : '/billing/invoices?overdue=true'}
       />
     ),
     registry: (
@@ -103,12 +106,12 @@ export function MyDayTiles({ profile, organizations, warnings }: { profile: MyDa
         tone="neutral"
         icon={<Warning20Regular />}
         label={t('myDay.kpi.registry')}
-        value={formatNumber(warnings)}
-        foot={t('myDay.kpi.registryFoot', { count: organizations })}
+        value={registryFailed ? '—' : warnings == null ? pending : formatNumber(warnings)}
+        foot={registryFailed ? t('portal.unavailable') : organizations == null ? pending : t('myDay.kpi.registryFoot', { count: organizations })}
       />
     ),
   };
   const shown = tileOrder[profile].map((name) => tiles[name]).filter(Boolean).slice(0, 4);
   if (shown.length === 0) return null;
-  return <KpiRow label={t('myDay.kpiLabel')}>{shown}</KpiRow>;
+  return <KpiRow compact label={t('myDay.kpiLabel')}>{shown}</KpiRow>;
 }

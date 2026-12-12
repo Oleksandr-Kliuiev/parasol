@@ -1,3 +1,6 @@
+import { useUnsavedChanges } from '../../shared/forms/useUnsavedChanges';
+import { UnsavedChangesDialog } from '../../shared/forms/UnsavedChangesDialog';
+import { useState } from 'react';
 import { Tab, makeStyles } from '@fluentui/react-components';
 import { useSearchParams } from 'react-router';
 import { useTranslation } from 'react-i18next';
@@ -19,6 +22,8 @@ export function MigrationPage() {
   const styles = useStyles();
   const { t } = useTranslation();
   const [params, setParams] = useSearchParams();
+  const [dirty, setDirty] = useState(false);
+  const { blocker } = useUnsavedChanges(dirty, true);
   const tab: TabKey = params.get('tab') === 'runs' ? 'runs' : params.get('tab') === 'reconcile' ? 'reconcile' : 'import';
   const runId = params.get('run');
 
@@ -38,7 +43,8 @@ export function MigrationPage() {
         <Tab value="runs">{t('migration.tabs.runs')}</Tab>
         <Tab value="reconcile">{t('migration.tabs.reconcile')}</Tab>
       </ScrollTabList>
-      {tab === 'import' && <ImportPanel />}
+      <UnsavedChangesDialog blocker={blocker} />
+      {(tab === 'import' || dirty) && <div hidden={tab !== 'import'}><ImportPanel onDirty={setDirty} /></div>}
       {tab === 'runs' && <RunsPanel runId={runId} onOpen={(id) => setParams(id ? { tab: 'runs', run: id } : { tab: 'runs' })} />}
       {tab === 'reconcile' && <ReconciliationPanel />}
     </>

@@ -1,3 +1,4 @@
+import { FormIssues } from '../../shared/forms/FormIssues';
 import { useMemo, useState } from 'react';
 import { useNavigate, useParams } from 'react-router';
 import {
@@ -157,8 +158,8 @@ function ProductForm({ id, initial, etag, carried, onReload, onKeepMine }: Produ
 
   const submit = async () => {
     const next: Record<string, string> = {};
-    if (!values.sku.trim()) next.sku = t('errors.validation');
-    if (!values.name.trim()) next.name = t('errors.validation');
+    if (!values.sku.trim()) next.sku = t('portal.enterField', { field: t('catalog.fields.sku') });
+    if (!values.name.trim()) next.name = t('portal.enterField', { field: t('catalog.fields.name') });
     const listPrice = parseDecimal(values.listPrice);
     if (listPrice === null || Number.isNaN(listPrice) || listPrice < 0) next.listPrice = t('catalog.form.invalidAmount');
     const unitCost = parseDecimal(values.unitCost);
@@ -202,7 +203,7 @@ function ProductForm({ id, initial, etag, carried, onReload, onKeepMine }: Produ
   };
 
   const text = (key: 'sku' | 'name' | 'nameEn' | 'microsoftOfferId' | 'ateraWorkType' | 'revenueAccount', props: { required?: boolean; hint?: string; className?: string } = {}) => (
-    <Field label={t(`catalog.fields.${key}`)} required={props.required} hint={props.hint} className={props.className} validationState={errors[key] ? 'error' : 'none'} validationMessage={errors[key]}>
+    <Field data-problem={errors[key] ? key : undefined} label={t(`catalog.fields.${key}`)} required={props.required} hint={props.hint} className={props.className} validationState={errors[key] ? 'error' : 'none'} validationMessage={errors[key]}>
       <Input value={values[key]} onChange={(_, d) => set(key, d.value)} />
     </Field>
   );
@@ -266,11 +267,11 @@ function ProductForm({ id, initial, etag, carried, onReload, onKeepMine }: Produ
 
         <Panel title={t('catalog.sections.pricing')} icon={<Money16Regular />}>
           <div className={styles.grid}>
-            <Field label={t('catalog.fields.listPrice')} required hint={t('catalog.form.listPriceHint')} validationState={errors.listPrice ? 'error' : 'none'} validationMessage={errors.listPrice}>
+            <Field data-problem={errors.listPrice ? 'listPrice' : undefined} label={t('catalog.fields.listPrice')} required hint={t('catalog.form.listPriceHint')} validationState={errors.listPrice ? 'error' : 'none'} validationMessage={errors.listPrice}>
               <Input inputMode="decimal" value={values.listPrice} onChange={(_, d) => set('listPrice', d.value)} contentAfter="NOK" />
             </Field>
             {canSeeCost && (
-              <Field label={t('catalog.fields.unitCost')} validationState={errors.unitCost ? 'error' : 'none'} validationMessage={errors.unitCost}>
+              <Field data-problem={errors.unitCost ? 'unitCost' : undefined} label={t('catalog.fields.unitCost')} validationState={errors.unitCost ? 'error' : 'none'} validationMessage={errors.unitCost}>
                 <Input inputMode="decimal" value={values.unitCost} onChange={(_, d) => set('unitCost', d.value)} contentAfter="NOK" />
               </Field>
             )}
@@ -322,7 +323,7 @@ function ProductForm({ id, initial, etag, carried, onReload, onKeepMine }: Produ
                   />
                 </div>
               ))}
-              {errors.components && <span className={styles.error} role="alert">{errors.components}</span>}
+              {errors.components && <span data-problem="components" tabIndex={-1} className={styles.error} role="alert">{errors.components}</span>}
               <div>
                 <Button onClick={() => setComponents((rows) => [...rows, { key: Date.now(), product: null, quantity: '1' }])}>{t('catalog.form.addComponent')}</Button>
               </div>
@@ -337,6 +338,7 @@ function ProductForm({ id, initial, etag, carried, onReload, onKeepMine }: Produ
           </div>
         </Panel>
 
+        <FormIssues errors={errors} section="catalog" />
         <div className={styles.actions}>
           <Button onClick={() => navigate(cancelTo)}>{t('common.cancel')}</Button>
           <Button appearance="primary" type="submit" disabled={save.isPending}>

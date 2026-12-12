@@ -5,7 +5,6 @@ import {
   DialogActions,
   DialogBody,
   DialogContent,
-  DialogSurface,
   DialogTitle,
   Dropdown,
   Field,
@@ -23,7 +22,7 @@ import {
   makeStyles,
   useRestoreFocusTarget,
 } from '@fluentui/react-components';
-import { Dialog } from '../../shared/components/Dialog';
+import { DraftDialog } from '../../shared/forms/DraftDialog';
 import { Add20Regular, DocumentBulletList16Regular, DocumentBulletList24Regular, Edit20Regular } from '@fluentui/react-icons';
 import { RecordCell } from '../organizations/RecordCell';
 import { useTranslation } from 'react-i18next';
@@ -167,8 +166,7 @@ function TemplateDialog({ template, onClose }: { template: QuoteTemplate | null;
   };
 
   return (
-    <Dialog open onOpenChange={(_, d) => !d.open && onClose()}>
-      <DialogSurface>
+    <DraftDialog open onDismiss={() => onClose()}>
         <DialogBody>
           <DialogTitle>{template ? t('quoteTemplates.editTitle') : t('quoteTemplates.new')}</DialogTitle>
           <DialogContent>
@@ -205,7 +203,7 @@ function TemplateDialog({ template, onClose }: { template: QuoteTemplate | null;
             </div>
           </DialogContent>
           <DialogActions>
-            <Button appearance="secondary" onClick={onClose}>
+            <Button appearance="secondary" data-dismiss-draft="" onClick={onClose}>
               {t('common.cancel')}
             </Button>
             <Button appearance="primary" disabled={save.isPending || name.trim() === ''} onClick={() => void submit()}>
@@ -213,7 +211,6 @@ function TemplateDialog({ template, onClose }: { template: QuoteTemplate | null;
             </Button>
           </DialogActions>
         </DialogBody>
-      </DialogSurface>
-    </Dialog>
+      </DraftDialog>
   );
 }

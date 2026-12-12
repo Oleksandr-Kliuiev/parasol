@@ -1,6 +1,6 @@
 import { useState } from 'react';
-import { Badge, Button, DialogSurface, Table, TableBody, TableCell, TableHeader, TableHeaderCell, TableRow, makeStyles, useRestoreFocusTarget } from '@fluentui/react-components';
-import { Dialog } from '../../shared/components/Dialog';
+import { Badge, Button, Table, TableBody, TableCell, TableHeader, TableHeaderCell, TableRow, makeStyles, useRestoreFocusTarget } from '@fluentui/react-components';
+import { DraftDialog } from '../../shared/forms/DraftDialog';
 import { Add20Regular, Briefcase16Regular, Briefcase24Regular } from '@fluentui/react-icons';
 import { RecordCell } from '../organizations/RecordCell';
 import { useRecordStyles } from '../organizations/recordStyles';
@@ -101,11 +101,9 @@ export function OrganizationProjectsTab({ organizationId, organizationName }: { 
         <ListFooter shown={data.length} total={projects.total} hasMore={projects.hasNextPage} loading={projects.isFetchingNextPage} onMore={() => void projects.fetchNextPage()} />
       </Panel>
 
-      <Dialog open={creating} onOpenChange={(_, d) => !d.open && setCreating(false)}>
-        <DialogSurface>
+      <DraftDialog open={creating} onDismiss={() => setCreating(false)}>
           <ProjectDialog organization={{ id: organizationId, name: organizationName }} onClose={() => setCreating(false)} />
-        </DialogSurface>
-      </Dialog>
+        </DraftDialog>
     </>
   );
 }

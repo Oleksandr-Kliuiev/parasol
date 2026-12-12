@@ -11,11 +11,11 @@ const original = syntheticActivity();
 const current = { ...original, subject: 'Reviewed current task', etag: '"full-activity-version"', priority: 'High' as const };
 const permissions = ['activities.read', 'activities.write', 'service.read', 'time.own'];
 const list = (items = [original]) => json({ items, nextCursor: null, totalCount: items.length });
-const open = async () => userEvent.click(await screen.findByRole('button', { name: `Service ticket for ${original.subject}` }));
+const open = async () => userEvent.click(await screen.findByRole('button', { name: `Ticket & hours · ${original.subject}` }));
 async function choose() {
   await userEvent.click(await screen.findByRole('button', { name: 'Choose saved ticket' }));
   await userEvent.click(await screen.findByRole('radio', { name: /#701/ }));
-  await userEvent.click(screen.getByRole('button', { name: 'Link selected ticket' }));
+  await userEvent.click(screen.getByRole('button', { name: 'Link selected ticket #701' }));
 }
 afterEach(() => vi.unstubAllGlobals());
 

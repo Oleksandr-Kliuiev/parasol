@@ -6,6 +6,8 @@ import { ArrowRight16Regular, Box16Regular, Building16Regular, ChevronRight16Reg
 import { useTranslation } from 'react-i18next';
 import { api, query } from '../api/client';
 import type { SearchHit, SearchResponse } from '../api/types';
+import { useCurrentUser, Permissions } from '../auth/CurrentUserContext';
+import type { Ticket } from '../features/service/types';
 import { useDebouncedValue } from '../shared/utils/useDebouncedValue';
 import { NARROW_SCREEN, useMediaQuery } from '../shared/utils/useMediaQuery';
 import { h } from './hearth';
@@ -65,7 +67,7 @@ const useStyles = makeStyles({
   go: { display: 'inline-flex', flexShrink: 0, color: h.faint },
   // Keyboard hints only where there is a keyboard to use them.
   inlineFooter: { borderTop: `1px solid ${h.line}`, paddingTop: '10px', paddingBottom: '12px', paddingLeft: '18px', paddingRight: '18px', color: h.muted, fontSize: '12px',
-    '@media (hover: none) and (pointer: coarse)': { display: 'none' } },
+    display: 'flex', flexWrap: 'wrap', gap: '8px', alignItems: 'center', justifyContent: 'space-between' },
   box: { width: '100%', minWidth: 0, maxWidth: 'none' },
   panel: {
     position: 'absolute',
@@ -112,6 +114,7 @@ const icons: Record<string, ReactElement> = {
   organizations: <Building16Regular />,
   contacts: <Person16Regular />,
   products: <Box16Regular />,
+  tickets: <ArrowRight16Regular />,
   commands: <ArrowRight16Regular />,
 };
 
@@ -133,16 +136,33 @@ export function GlobalSearch({ inline = false, onDone, onClose, typeAhead }: { i
   const term = useDebouncedValue(text.trim(), 250);
   const narrow = useMediaQuery(NARROW_SCREEN);
 
-  const { data, isFetching } = useQuery({
-    queryKey: ['search', term],
-    enabled: term.length >= 2,
+  const user = useCurrentUser();
+  const service = user.permissions.includes(Permissions.serviceRead);
+  const ticketNumber = service && /^#\d+$/.test(text.trim());
+  const ticketUrl = '/tickets?show=all&search=' + encodeURIComponent(text.trim().replace(/^#(?=\d+$)/, ''));
+  const tickets = useQuery({
+    queryKey: ['tickets', 'search', user.id, user.permissions, term],
+    enabled: service && term.length >= 2 && term === text.trim(),
+    retry: false, gcTime: 0, refetchOnWindowFocus: false,
+    queryFn: async ({ signal }) => (await api.get<{ items: Ticket[] }>('/api/v1/service/tickets' +
+      query({ search: term.replace(/^#(?=\d+$)/, ''), limit: 4 }), signal)).data.items,
+  });
+  const { data, isFetching, isError } = useQuery({
+    queryKey: ['search', user.id, user.permissions, term],
+    enabled: term.length >= 2 && !ticketNumber,
     staleTime: 15_000,
     queryFn: async ({ signal }) => (await api.get<SearchResponse>(`/api/v1/search${query({ q: term, take: 6 })}`, signal)).data,
   });
 
+  const current = term === text.trim() && term.length >= 2;
+  const searching = text.trim().length >= 2 && (!current || isFetching || tickets.isFetching);
+  const failed = current && !ticketNumber && isError && !isFetching;
+  const incomplete = failed || (service && current && tickets.isError);
   const navGroups = useNavGroups();
   const typed = text.trim().toLocaleLowerCase(i18n.language);
   const commands = useMemo<SearchHit[]>(() => {
+    if (ticketNumber) return [{ id: 'find-ticket', title: t('portal.searchTicket', { number: text.trim() }),
+      subtitle: t('portal.ticketWindow'), url: ticketUrl }];
     // The palette opens with the first menu entries, so it is useful before anything is typed.
     if (typed.length < 2 && !(inline && typed.length === 0)) return [];
     return navGroups
@@ -150,11 +170,17 @@ export function GlobalSearch({ inline = false, onDone, onClose, typeAhead }: { i
       .map(({ item, section }) => ({ id: `nav-${item.value}`, title: t(`nav.${item.label}`), subtitle: section, url: item.path }))
       .filter((hit) => typed.length === 0 || hit.title.toLocaleLowerCase(i18n.language).includes(typed))
       .slice(0, typed.length === 0 ? 4 : MAX_COMMANDS);
-  }, [navGroups, typed, t, i18n.language, inline]);
-  const groups = useMemo(
-    () => [...(commands.length > 0 ? [{ group: 'commands', items: commands }] : []), ...(term.length >= 2 ? (data?.groups ?? []) : [])],
-    [commands, data, term],
-  );
+  }, [navGroups, typed, t, i18n.language, inline, ticketNumber, ticketUrl, text]);
+  const groups = useMemo(() => {
+    const matches = service && current && tickets.isSuccess ? tickets.data.map(ticket => ({
+      id: ticket.id, title: '#' + ticket.externalId + ' ' + ticket.title,
+      subtitle: [ticket.organizationName, ticket.status].filter(Boolean).join(' · '),
+      url: ticketUrl + '&ticket=' + encodeURIComponent(ticket.id),
+    })) : [];
+    return [...(commands.length > 0 ? [{ group: 'commands', items: commands }] : []),
+      ...(current && !failed && !ticketNumber ? (data?.groups ?? []) : []),
+      ...(matches.length > 0 ? [{ group: 'tickets', items: matches }] : [])];
+  }, [commands, current, data, failed, service, ticketNumber, ticketUrl, tickets.data, tickets.isSuccess]);
   const items = useMemo(() => groups.flatMap((g) => g.items.map((item) => ({ ...item, group: g.group }))), [groups]);
 
   useEffect(() => {
@@ -186,6 +212,18 @@ export function GlobalSearch({ inline = false, onDone, onClose, typeAhead }: { i
     navigate(url);
   };
 
+  const organizations = user.permissions.includes(Permissions.customersRead);
+  const example = [organizations && t('nav.organizations'), service && t('portal.ticketExample'), t('portal.sectionExample')].filter(Boolean).join(' · ');
+  const exactTicket = ticketNumber ? items.find(item => item.group === 'tickets' && item.title.startsWith(text.trim() + ' ')) : undefined;
+  const selected = items[active] ?? exactTicket;
+  const destination = selected ?? (ticketNumber ? { title: t('portal.searchTicket', { number: text.trim() }), url: ticketUrl }
+    : text.trim() && organizations ? { title: t('portal.findOrganization'), url: '/organizations?search=' + encodeURIComponent(text.trim()) }
+    : typed ? items[0] : undefined);
+  const action = selected || (destination && !ticketNumber && !organizations)
+    ? t('portal.openMatch', { name: destination?.title }) : destination?.title;
+  const runSearch = () => { if (destination) go(destination.url); };
+  const hint = action ? t('portal.enterAction', { action }) : example;
+
   const onKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
     if (event.key === 'ArrowDown') {
       event.preventDefault();
@@ -196,15 +234,13 @@ export function GlobalSearch({ inline = false, onDone, onClose, typeAhead }: { i
       setActive((i) => Math.max(i - 1, -1));
     } else if (event.key === 'Enter') {
       event.preventDefault();
-      const selected = items[active];
-      if (selected) go(selected.url);
-      else if (text.trim()) go(`/organizations?search=${encodeURIComponent(text.trim())}`);
+      runSearch();
     } else if (event.key === 'Escape' && !inline) {
       setOpen(false);
     }
   };
 
-  const showPanel = (open || inline) && (commands.length > 0 || (term.length >= 2 && (items.length > 0 || (!isFetching && data !== undefined))));
+  const showPanel = (open || inline) && (commands.length > 0 || failed || (current && (data !== undefined || tickets.isSuccess)));
   let index = -1;
 
   const comboProps = {
@@ -238,7 +274,7 @@ export function GlobalSearch({ inline = false, onDone, onClose, typeAhead }: { i
             onFocus={takeTypedAhead}
             onKeyDown={onKeyDown}
           />
-          {isFetching && <Spinner size="extra-tiny" />}
+          {searching && <Spinner size="extra-tiny" />}
           <kbd className={styles.kbd} aria-hidden>Esc</kbd>
           {onClose && <Button appearance="subtle" size="small" icon={<Dismiss20Regular />} aria-label={t('common.close')} onClick={onClose} />}
         </div>
@@ -254,7 +290,7 @@ export function GlobalSearch({ inline = false, onDone, onClose, typeAhead }: { i
         aria-controls={listId}
         aria-autocomplete="list"
         aria-activedescendant={active >= 0 ? `${listId}-${active}` : undefined}
-        contentAfter={isFetching ? <Spinner size="extra-tiny" /> : undefined}
+        contentAfter={searching ? <Spinner size="extra-tiny" /> : undefined}
         onChange={(_, d) => {
           setText(d.value);
           setOpen(true);
@@ -267,7 +303,7 @@ export function GlobalSearch({ inline = false, onDone, onClose, typeAhead }: { i
       )}
       {/* The listbox holds options only; what the search found is announced beside it (WCAG 4.1.3). */}
       <span role="status" className={styles.announce}>
-        {showPanel && term.length >= 2 && !isFetching ? (items.length === 0 ? t('search.noResults') : t('search.found', { count: items.length })) : ''}
+        {showPanel && incomplete ? t('portal.searchFailed') : showPanel && current && !searching ? (items.length === 0 ? t('search.noResults') : t('search.found', { count: items.length })) : ''}
       </span>
       {showPanel && (
         <div className={mergeClasses(styles.panel, inline && styles.inlinePanel)} id={listId} role="listbox" aria-label={t('header.search')}>
@@ -325,15 +361,19 @@ export function GlobalSearch({ inline = false, onDone, onClose, typeAhead }: { i
               })}
             </div>
           ))}
-          {items.length === 0 && <div className={styles.footer}>{t('search.noResults')}</div>}
+          {(incomplete || (!searching && items.length === 0)) && <div className={styles.footer}>
+            {t(incomplete ? 'portal.searchFailed' : 'search.noResults')}</div>}
           {items.length > 0 && !inline && (
             <div className={styles.footer}>
-              <Text size={200}>{t('search.enterHint')}</Text>
+              <Text size={200}>{hint}</Text>
             </div>
           )}
         </div>
       )}
-      {inline && <div className={styles.inlineFooter}>{t('search.enterHint')}</div>}
+      {inline && <div className={styles.inlineFooter}>
+        <span>{narrow ? example : hint}</span>
+        {action && <Button size="small" onClick={runSearch} style={{ whiteSpace: 'normal', overflowWrap: 'anywhere' }}>{action}</Button>}
+      </div>}
     </div>
   );
 }

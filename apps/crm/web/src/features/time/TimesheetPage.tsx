@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { Button, makeStyles, useRestoreFocusTarget } from '@fluentui/react-components';
 import { Add20Regular, CheckmarkCircle20Regular, ChevronLeft20Regular, ChevronRight20Regular, Clock20Regular, MoneyOff20Regular } from '@fluentui/react-icons';
 import { useTranslation } from 'react-i18next';
@@ -15,6 +15,8 @@ import { errorMessage } from '../../shared/utils/errors';
 import { formatDate, formatNumber, todayIso } from '../../shared/utils/format';
 import { addDays, startOfWeek } from '../../shared/utils/week';
 import { useAllTimeEntries, useTimeActions } from './api';
+import { PowerOfficeDialog } from './PowerOfficeTime';
+import { useActionAvailable } from '../actions/api';
 import { TimeEntryDialogHost } from './TimeEntryDialog';
 import { TimesheetDay } from './TimesheetDay';
 import type { TimeEntry } from './types';
@@ -22,7 +24,9 @@ import type { TimeEntry } from './types';
 const useStyles = makeStyles({
   // The week switcher of the reference calendar: arrows around the week, then "This week". The week is named by its
   // number (how Norwegian offices talk about it) with its days under it, so the bar stays one line on a phone.
-  toolbar: { flexWrap: 'nowrap' },
+  toolbar: { flexWrap: 'wrap' },
+  earlier: { display: 'none', '@media (max-width: 600px)': { display: 'block', padding: '8px' } },
+  folded: { '@media (max-width: 600px)': { display: 'none' } },
   range: {
     display: 'grid',
     justifyItems: 'center',
@@ -62,6 +66,8 @@ export function TimesheetPage() {
   const [monday, setMonday] = useState(() => startOfWeek(todayIso()));
   const [dialog, setDialog] = useState<{ entry?: TimeEntry; date?: string } | null>(null);
   const shown = useKeptWhileClosing(dialog);
+  const canGo = useActionAvailable('poweroffice', 'time.record');
+  const [goEntry, setGoEntry] = useState<string | null>(null);
   const [removing, setRemoving] = useState<TimeEntry | null>(null);
   const shownRemoval = useKeptWhileClosing(removing);
   const restoreFocusTarget = useRestoreFocusTarget();
@@ -70,6 +76,23 @@ export function TimesheetPage() {
   const { data, error, isPending, refetch } = useAllTimeEntries({ from: monday, to: sunday, mine: true });
   const days = Array.from({ length: 7 }, (_, i) => addDays(monday, i));
   const today = todayIso();
+  const [expanded, setExpanded] = useState(false);
+  const [target, setTarget] = useState('');
+  const locate = useCallback((day: string) => setMonday(startOfWeek(day)), []);
+  const previous = data && days.includes(today) ? days.filter(day => day < today && !data.items.some(e => e.workDate === day)) : [];
+  const todayHours = data && days.includes(today)
+    ? data.items.filter(e => e.workDate === today).reduce((total, e) => total + e.hours, 0) : undefined;
+  useEffect(() => {
+    if (!target || !data) return;
+    const element = document.getElementById(target);
+    if (!element) return;
+    const timer = window.setTimeout(() => {
+      element.focus();
+      element.scrollIntoView?.({ block: 'center' });
+      setTarget('');
+    }, 260);
+    return () => window.clearTimeout(timer);
+  }, [target, data]);
   const waiting = (data?.items ?? []).filter((e) => e.status === 'New').length;
   const hoursText = (hours: number | undefined) => (hours === undefined ? t('myDay.loadingValue') : t('myDay.kpi.hoursValue', { hours: formatNumber(hours) }));
 
@@ -105,6 +128,9 @@ export function TimesheetPage() {
         </span>
         <Button icon={<ChevronRight20Regular />} aria-label={t('time.nextWeek')} onClick={() => setMonday(addDays(monday, 7))} />
         <Button onClick={() => setMonday(startOfWeek(todayIso()))}>{t('time.thisWeek')}</Button>
+        <Button onClick={() => { locate(today); setTarget('day-' + today); }}>
+          {t('portal.today')}{todayHours !== undefined && ' · ' + hoursText(todayHours)}
+        </Button>
       </Toolbar>
 
       {error ? (
@@ -120,9 +146,16 @@ export function TimesheetPage() {
               value={hoursText(data ? data.summary.hours - data.summary.billableHours : undefined)} />
           </StatGrid>
           <div className={styles.week}>
+            {previous.length > 0 && <div className={styles.earlier}>
+              <Button size="small" aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>
+                {t('portal.emptyDays')} · {previous.length}
+              </Button>
+            </div>}
             {days.map((day) => (
-              <TimesheetDay key={day} day={day} today={day === today} entries={(data?.items ?? []).filter((e) => e.workDate === day)}
-                loading={isPending} onRegister={(date) => setDialog({ date })} onEdit={(entry) => setDialog({ entry })} onRemove={setRemoving} />
+              <div key={day} className={!expanded && previous.includes(day) ? styles.folded : undefined}>
+              <TimesheetDay day={day} today={day === today} entries={(data?.items ?? []).filter((e) => e.workDate === day)}
+                loading={isPending} onPowerOffice={canGo ? setGoEntry : undefined} onRegister={(date) => setDialog({ date })} onEdit={(entry) => setDialog({ entry })} onRemove={setRemoving} />
+              </div>
             ))}
           </div>
         </>
@@ -134,7 +167,8 @@ export function TimesheetPage() {
         onConfirm={() => void remove()} onCancel={() => { setRemoving(null); actions.remove.reset(); }}>
         {t('time.deleteBody')}
       </ConfirmDialog>
-      <TimeEntryDialogHost open={dialog !== null} entry={shown?.entry} defaultDate={shown?.date} onClose={() => setDialog(null)} />
+      <PowerOfficeDialog onLocate={locate} selected={goEntry} clear={() => setGoEntry(null)} />
+      <TimeEntryDialogHost onSaved={(_, id, day) => { locate(day); setTarget('entry-' + id); }} open={dialog !== null} entry={shown?.entry} defaultDate={shown?.date} onClose={() => setDialog(null)} />
     </>
   );
 }

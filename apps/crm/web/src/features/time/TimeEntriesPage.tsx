@@ -1,3 +1,4 @@
+import { CheckFailure } from '../../shared/components/CheckFailure';
 import { useRef, useState } from 'react';
 import { useSearchParams } from 'react-router';
 import { Badge, Button, DialogSurface, Dropdown, Option, Spinner, makeStyles, useRestoreFocusTarget } from '@fluentui/react-components';
@@ -82,13 +83,15 @@ export function TimeEntriesPage() {
   const { error, isPending, refetch } = pages;
   const periods = usePeriods(year);
   const period = periods.data?.find((p) => p.month === month);
-  const closed = period?.isClosed === true;
+  const known = Boolean(period && !periods.error);
+  const closed = known && period?.isClosed === true;
+  const manageable = canManage && known && !closed;
   const entries = pages.items;
   // Approval and withdrawal are offered for what they can apply to: never in a closed month, never for billed work.
   // Each action counts and sends only the chosen entries it applies to, so "Approve (4)" approves four.
   const chosen = entries.filter((e) => selected.includes(e.id));
-  const approvable = canManage && !closed ? chosen.filter((e) => e.status === 'New' && !e.isLocked).map((e) => e.id) : [];
-  const withdrawable = canManage && !closed ? chosen.filter((e) => (e.status === 'Approved' || e.status === 'NonBillable') && !e.isLocked).map((e) => e.id) : [];
+  const approvable = manageable ? chosen.filter((e) => e.status === 'New' && !e.isLocked).map((e) => e.id) : [];
+  const withdrawable = manageable ? chosen.filter((e) => (e.status === 'Approved' || e.status === 'NonBillable') && !e.isLocked).map((e) => e.id) : [];
   const canApprove = approvable.length > 0;
   const canWithdraw = withdrawable.length > 0;
   const filtered = status !== null || reviewOnly;
@@ -191,12 +194,13 @@ export function TimeEntriesPage() {
             note={t('time.billableTotal', { hours: formatNumber(data?.summary.billableHours ?? 0) })} />
           <StatTile icon={<CheckmarkCircle16Regular />} tone="spruce" label={t('time.statuses.Approved')} value={hours(data?.summary.approvedHours)} />
           <StatTile icon={<Hourglass16Regular />} tone="saffron" label={t('time.tiles.waiting')} value={hours(data?.summary.newHours)}
-            note={period && !closed ? t('time.entriesCount', { count: period.newEntries }) : undefined} />
+            note={known && period && !closed ? t('time.entriesCount', { count: period.newEntries }) : undefined} />
           {canSeeMoney && <StatTile icon={<Money16Regular />} tone="iris" label={t('time.tiles.toBill')}
             value={data ? formatMoney(data.summary.amount ?? 0) : t('myDay.loadingValue')} />}
         </StatGrid>
       )}
 
+      {!known && !periods.isPending && <CheckFailure message={t('portal.periodError')} retry={periods.refetch} />}
       <Panel flush headingRef={panelHeading} title={monthName(year, month, i18n.language)} icon={<CalendarLtr16Regular />} actions={(closedBadge || canManage || (closed && canUnlock)) && (
         <>
           {closedBadge}
@@ -213,7 +217,7 @@ export function TimeEntriesPage() {
             )
           ) : (
             canManage && (
-              <Button {...restoreFocusTarget} icon={<LockClosed20Regular />} onClick={() => setClosingPeriod(true)}>
+              <Button {...restoreFocusTarget} disabled={!known} icon={<LockClosed20Regular />} onClick={() => setClosingPeriod(true)}>
                 {t('time.closePeriod', { month: monthName(year, month, i18n.language) })}
               </Button>
             )
@@ -245,23 +249,23 @@ export function TimeEntriesPage() {
             )}
           />
         ) : (
-          <TimeEntriesTable entries={entries} selectable={canManage && !closed && entries.some(actionable)} canManage={canManage && !closed}
+          <TimeEntriesTable entries={entries} selectable={manageable && entries.some(actionable)} canManage={manageable}
             canReview={canReview} canSeeMoney={canSeeMoney} selected={selected} onSelect={setSelected} onAdjust={setAdjusting} />
         )}
         <ListFooter shown={entries.length} total={data?.totalCount} hasMore={pages.hasNextPage} loading={pages.isFetchingNextPage} onMore={() => void pages.fetchNextPage()} />
       </Panel>
 
-      {canManage && <TimePeriodsPanel periods={periods.data ?? []} month={month} hrefFor={monthHref} />}
+      {canManage && known && <TimePeriodsPanel periods={periods.data ?? []} month={month} hrefFor={monthHref} />}
 
-      <Dialog open={adjusting !== null} onOpenChange={(_, d) => !d.open && setAdjusting(null)}>
+      <Dialog open={manageable && adjusting !== null} onOpenChange={(_, d) => !d.open && setAdjusting(null)}>
         <DialogSurface>{shownEntry !== null && <AdjustDialog entry={shownEntry} onClose={() => setAdjusting(null)} />}</DialogSurface>
       </Dialog>
-      {canManage && !closed && (
+      {manageable && (
         <ClosePeriodDialog open={closingPeriod} year={year} month={month} waiting={period?.newEntries ?? 0}
           waitingHref={(() => { const next = new URLSearchParams(params); next.set('status', 'New'); return `?${next.toString()}`; })()}
           onClosed={() => { setClosingPeriod(false); setSelected([]); }} onCancel={() => setClosingPeriod(false)} />
       )}
-      <Dialog open={reopening !== null} onOpenChange={(_, d) => !d.open && setReopening(null)}>
+      <Dialog open={closed && reopening !== null} onOpenChange={(_, d) => !d.open && setReopening(null)}>
         <DialogSurface>{shownPeriod !== null && <ReopenDialog period={shownPeriod} onClose={() => setReopening(null)} />}</DialogSurface>
       </Dialog>
     </>

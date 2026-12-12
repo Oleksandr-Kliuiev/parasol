@@ -1,4 +1,9 @@
-import { useEffect, useRef, useState } from 'react';
+import { createContext, useContext, useEffect, useRef, useState, type RefObject } from 'react';
+import { UNSAFE_DataRouterContext } from 'react-router';
+import { useUnsavedChanges } from '../../shared/forms/useUnsavedChanges';
+import { UnsavedChangesDialog } from '../../shared/forms/UnsavedChangesDialog';
+import { TimeNavigation } from './timeNavigation';
+import { useTimeReceipt } from './useTimeReceipt';
 import { useQueryClient } from '@tanstack/react-query';
 import {
   Button,
@@ -37,6 +42,7 @@ import { errorMessage } from '../../shared/utils/errors';
 import { blankToNull, formatNumber, todayIso } from '../../shared/utils/format';
 import { parseHours, roundHours, typedAsMinutes } from './hours';
 import { useDialogStyles } from '../contracts/dialogStyles';
+import { PowerOfficeTime } from './PowerOfficeTime';
 import { TimeOrganizationPicker } from './TimeOrganizationPicker';
 import type { Ref } from '../contracts/types';
 import { timeKeys } from './api';
@@ -44,7 +50,7 @@ import { useTimeFormOptions } from './useTimeFormOptions';
 import type { TicketWorkRef } from '../activities/taskTicketTypes';
 import type { TimeEntry } from './types';
 
-export interface TaskTimeContext { activityId: string; organization: Ref; ticket: TicketWorkRef }
+export interface TaskTimeContext { activityId: string | null; organization: Ref; ticket: TicketWorkRef }
 
 const useStyles = makeStyles({
   // Two columns down to small phones: date and hours, work type and project are short and belong side by side.
@@ -76,26 +82,50 @@ const useStyles = makeStyles({
 const commonDurations = [0.25, 0.5, 0.75, 1, 2] as const;
 
 interface TimeEntryDialogProps {
-  entry?: TimeEntry; defaultDate?: string; taskContext?: TaskTimeContext; onClose: () => void;
+  entry?: TimeEntry; defaultDate?: string; taskContext?: TaskTimeContext; onClose: () => void; onSaved?: (hours: number, id: string, day: string) => void;
   /** Hears whether the form holds anything the person typed, so its host can ask before Escape or a click outside drops it. */
   onDirtyChange?: (dirty: boolean) => void;
 }
 
-/**
- * The registration dialog with its draft protected: Escape or a click beside it closes an untouched form at once, and asks
- * before throwing away what the person typed (the explicit Cancel button still closes without asking).
- */
+// A nested time form returns to its task on Cancel. Escaping the host closes the whole dialog.
+const TimeDraftContext = createContext<{
+  cancel: (discard: () => void) => void;
+  remember: (field: HTMLElement) => void;
+} | null>(null);
+
+/** A successful save bypasses the confirmation used by Cancel, Escape and the backdrop. */
 export function TimeEntryDialogHost({ open, onClose, ...props }: Omit<TimeEntryDialogProps, 'onDirtyChange'> & { open: boolean }) {
+  return <TimeDraftDialog open={open} onClose={onClose}>
+    {(setDirty, close) => <TimeEntryDialog {...props} onClose={close} onDirtyChange={setDirty} />}
+  </TimeDraftDialog>;
+}
+
+/** Shared by the standalone form and the task → ticket → time dialog. */
+export function TimeDraftDialog({ open, onClose, children }: {
+  open: boolean; onClose: () => void; children: (setDirty: (value: boolean) => void, close: () => void) => React.ReactNode;
+}) {
   const { t } = useTranslation();
   const [dirty, setDirty] = useState(false);
-  const [asking, setAsking] = useState(false);
-  const close = () => { setAsking(false); setDirty(false); onClose(); };
+  const surface = useRef<HTMLDivElement>(null);
+  const shared = useContext(TimeNavigation);
+  const router = useContext(UNSAFE_DataRouterContext);
+  const publish = shared?.setTimeDraft;
+  useEffect(() => { if (open) publish?.(dirty); }, [open, dirty, publish]);
+  useEffect(() => () => publish?.(null), [publish, open]);
+  const [discard, setDiscard] = useState<(() => void) | null>(null);
+  const close = () => { setDiscard(null); setDirty(false); onClose(); };
   // "Keep editing" puts the person back in the field they left. Focus re-entering the form is also what makes it the
   // active dialog again: without it the form stays hidden from screen readers after the question closes (Chromium).
   const returnTo = useRef<HTMLElement | null>(null);
-  const ask = () => { returnTo.current = document.activeElement instanceof HTMLElement ? document.activeElement : null; setAsking(true); };
+  const lastField = useRef<HTMLElement | null>(null);
+  const ask = (action = close) => {
+    // A backdrop click has already moved focus outside the form when it reaches us.
+    returnTo.current = lastField.current?.isConnected ? lastField.current :
+      surface.current?.querySelector<HTMLElement>('input:not(:disabled),textarea:not(:disabled),button:not(:disabled)') ?? null;
+    setDiscard(() => action);
+  };
   const keepEditing = () => {
-    setAsking(false);
+    setDiscard(null);
     const field = returnTo.current; returnTo.current = null;
     if (!field) return;
     const back = () => { if (field.isConnected && (document.activeElement === document.body || !document.activeElement)) field.focus(); };
@@ -106,25 +136,34 @@ export function TimeEntryDialogHost({ open, onClose, ...props }: Omit<TimeEntryD
   // accessibility tree and taking input), which a sibling dialog does not give back.
   return (
     <Dialog open={open} onOpenChange={(_, data) => { if (!data.open) { if (dirty) ask(); else close(); } }}>
-      <DialogSurface>
-        <TimeEntryDialog {...props} onClose={close} onDirtyChange={setDirty} />
-        <ConfirmDialog open={asking} title={t('time.discardTitle')} confirm={t('time.discard')} cancel={t('time.keepEditing')}
-          onConfirm={close} onCancel={keepEditing}>{t('time.discardBody')}</ConfirmDialog>
+      <DialogSurface ref={surface}>
+        <TimeDraftContext.Provider value={{ cancel: ask, remember: field => { lastField.current = field; } }}>
+          {children(setDirty, close)}
+        </TimeDraftContext.Provider>
+        {open && (shared ? <UnsavedChangesDialog blocker={shared.blocker} parentDialog={surface} />
+          : router && <TimeGuard dirty={dirty} surface={surface} />)}
+        <ConfirmDialog open={discard !== null} title={t('time.discardTitle')} confirm={t('time.discard')} cancel={t('time.keepEditing')}
+          onConfirm={() => { setDiscard(null); discard?.(); }} onCancel={keepEditing}>{t('time.discardBody')}</ConfirmDialog>
       </DialogSurface>
     </Dialog>
   );
+}
+
+function TimeGuard({ dirty, surface }: { dirty: boolean; surface: RefObject<HTMLDivElement | null> }) {
+  const { blocker } = useUnsavedChanges(dirty);
+  return <UnsavedChangesDialog blocker={blocker} parentDialog={surface} />;
 }
 
 /** Registers or edits manual CRM hours; task context never determines the hours author. */
 export function TimeEntryDialog(props: TimeEntryDialogProps) {
   const user = useCurrentUser();
   if (!user.permissions.includes(Permissions.timeOwn) && !user.permissions.includes(Permissions.timeManage)) return null;
-  if (props.taskContext && (!user.permissions.includes(Permissions.activitiesRead) || !user.permissions.includes(Permissions.serviceRead))) return null;
+  if (props.taskContext && ((props.taskContext.activityId && !user.permissions.includes(Permissions.activitiesRead)) || !user.permissions.includes(Permissions.serviceRead))) return null;
   const scope = JSON.stringify([user.id, [...user.permissions].sort(), props.entry?.id, props.entry?.etag, props.defaultDate, props.taskContext]);
   return <TimeEntryForm key={scope} {...props} scope={scope} />;
 }
 
-function TimeEntryForm({ entry, defaultDate, taskContext, onClose, onDirtyChange, scope }: TimeEntryDialogProps & { scope: string }) {
+function TimeEntryForm({ entry, defaultDate, taskContext, onClose, onDirtyChange, onSaved, scope }: TimeEntryDialogProps & { scope: string }) {
   const styles = useDialogStyles();
   const local = useStyles();
   const { t } = useTranslation();
@@ -132,7 +171,10 @@ function TimeEntryForm({ entry, defaultDate, taskContext, onClose, onDirtyChange
   const client = useQueryClient(); const alive = useRef(false); const submitting = useRef(false);
   useEffect(() => { alive.current = true; return () => { alive.current = false; }; }, []);
   const [pending, setPending] = useState(false); const [failure, setFailure] = useState<unknown>(null);
-  const [clientRequestId] = useState(() => entry ? null : crypto.randomUUID());
+  const receipt = useTimeReceipt(!entry);
+  const notice = useRef<HTMLDivElement>(null);
+  useEffect(() => { if (!pending && (failure || receipt.key)) notice.current?.focus(); }, [pending, failure, receipt.key]);
+  const host = useContext(TimeDraftContext);
   const hoursInput = useRef<HTMLInputElement>(null); const fromTask = Boolean(taskContext);
   useEffect(() => { if (fromTask) hoursInput.current?.focus(); }, [fromTask]);
   const [organization, setOrganization] = useState<Ref | null>(
@@ -152,8 +194,9 @@ function TimeEntryForm({ entry, defaultDate, taskContext, onClose, onDirtyChange
   const [ticketTitle, setTicketTitle] = useState(taskContext?.ticket.title ?? entry?.ticketTitle ?? null);
   const [projectId, setProjectId] = useState(entry?.projectId ?? '');
   // M39.3: a new entry on an Atera ticket can also be recorded there; once it is saved, the dialog goes on into that confirmation.
+  const [sendToGo, setSendToGo] = useState(false);
   const [recordInAtera, setRecordInAtera] = useState(false);
-  const [recording, setRecording] = useState<{ entryId: string; ticket: number } | null>(null);
+  const [recording, setRecording] = useState<{ entryId: string; ticket: number | null } | null>(null);
   // The form as first shown, to know whether the person has typed anything since.
   const draft = JSON.stringify([organization?.id ?? null, workDate, hours, workType, billable, onsite, afterHours, description, ticket, projectId]);
   const [opened] = useState(draft);
@@ -167,7 +210,7 @@ function TimeEntryForm({ entry, defaultDate, taskContext, onClose, onDirtyChange
   const [errors, setErrors] = useState<Record<string, string>>({});
   const parsedHours = parseHours(hours);
   const hoursValue = parsedHours === null || Number.isNaN(parsedHours) ? parsedHours : roundHours(parsedHours);
-  const ticketValue = ticket.trim() === '' ? null : Number(ticket.trim());
+  const ticketValue = ticket.trim() === '' ? null : /^#?[0-9]+$/.test(ticket.trim()) ? Number(ticket.trim().replace(/^#/, '')) : NaN;
   // Each field says what is wrong with it once the person has left it, instead of only disabling Register (WCAG 3.3.1).
   const [left, setLeft] = useState<Record<'hours' | 'ticket' | 'description', boolean>>({ hours: false, ticket: false, description: false });
   const leave = (field: keyof typeof left) => () => setLeft((current) => (current[field] ? current : { ...current, [field]: true }));
@@ -176,19 +219,21 @@ function TimeEntryForm({ entry, defaultDate, taskContext, onClose, onDirtyChange
   const ticketProblem = ticketValue !== null && (!Number.isSafeInteger(ticketValue) || ticketValue <= 0) ? 'time.ticketInvalid' : null;
   // Offered only for a new entry with a ticket number, and only while Atera takes recorded hours (its switches and the person's access).
   const canRecord = useActionAvailable('atera', 'time.record', !entry && ticketValue !== null && ticketProblem === null);
+  const canSendToGo = useActionAvailable('poweroffice', 'time.record', !entry && Boolean(organization));
   const recordHint = useId('record-hint');
   const descriptionProblem = taskContext && !description.trim() ? 'time.descriptionRequired' : null;
   const invalid = !organization || hoursProblem !== null || ticketProblem !== null || descriptionProblem !== null;
 
-  const clearTicketContext = () => { setTicketId(null); setSourceActivityId(null); setTicketTitle(null); };
+  const clearTicketContext = () => { setRecordInAtera(false); setTicketId(null); setSourceActivityId(null); setTicketTitle(null); };
   const changeOrganization = (value: Ref | null) => {
     if (value?.id !== organization?.id) { clearTicketContext(); setTicket(''); setProjectId(''); }
     setOrganization(value);
   };
 
   const submit = async () => {
-    if (invalid || submitting.current) return;
+    if (invalid || submitting.current || receipt.blocked) return;
     submitting.current = true; setPending(true); setFailure(null); setErrors({});
+    const clientRequestId = entry ? null : receipt.begin();
     const request = {
       organizationId: organization.id,
       technicianId: entry?.technicianId ?? null,
@@ -208,18 +253,25 @@ function TimeEntryForm({ entry, defaultDate, taskContext, onClose, onDirtyChange
     };
     try {
       const created = entry ? null : await api.post<{ id: string }>('/api/v1/time/entries', request);
+      if (clientRequestId && !created?.data?.id) throw new Error('Missing save receipt');
       if (entry) await api.put(`/api/v1/time/entries/${entry.id}`, request, entry.etag);
       if (!alive.current) return;
+      if (clientRequestId) receipt.clear(clientRequestId);
       void client.invalidateQueries({ queryKey: timeKeys.all });
       notify(entry ? t('time.saved') : t('time.registered'));
+      if (created?.data?.id && canSendToGo && sendToGo) {
+        setRecording({ entryId: created.data.id, ticket: null });
+        return;
+      }
       if (created?.data?.id && canRecord && recordInAtera && ticketValue !== null) {
         setRecording({ entryId: created.data.id, ticket: ticketValue });
         return;
       }
+      if (hoursValue !== null) onSaved?.(hoursValue, entry?.id ?? created!.data.id, workDate);
       onClose();
     } catch (error) {
       if (alive.current) {
-        setFailure(error);
+        if (!clientRequestId || !receipt.failed(clientRequestId, error)) setFailure(error);
         if (error instanceof ApiError && error.status === 400) setErrors(error.fieldErrors);
       }
     } finally {
@@ -229,23 +281,24 @@ function TimeEntryForm({ entry, defaultDate, taskContext, onClose, onDirtyChange
   };
 
   if (recording) {
+    if (recording.ticket === null) return <PowerOfficeTime entryId={recording.entryId} onClose={() => {
+      if (hoursValue !== null) onSaved?.(hoursValue, recording.entryId, workDate);
+      onClose();
+    }} />;
     return <ActionConfirmation
       request={{ system: 'atera', kind: 'time.record', targetType: 'time-entry', targetId: recording.entryId, parameters: {} }}
       title={t('time.recordTitle', { number: `#${recording.ticket}` })} confirm={t('time.recordConfirm')}
-      details={<Text block>{t('time.recordSaved')}</Text>} dismiss={t('time.recordSkip')} onClose={onClose} />;
+      details={<Text block>{t('time.recordSaved')}</Text>} dismiss={t('time.recordSkip')} onClose={() => { if (hoursValue !== null) onSaved?.(hoursValue, recording.entryId, workDate); onClose(); }} />;
   }
 
   return (
-    <form onSubmit={(e) => { e.preventDefault(); void submit(); }}>
+    <form onSubmit={(e) => { e.preventDefault(); void submit(); }} onFocusCapture={event => {
+      if (host && event.target.matches('input,select,textarea,[role=combobox]')) host.remember(event.target);
+    }}>
       <DialogBody>
         <DialogTitle>{entry ? t('time.editEntry') : t('time.newEntry')}</DialogTitle>
         <DialogContent>
           {taskContext && <Text block className={local.hint}>{t('taskTicket.timeHint')}</Text>}
-          {failure && (!(failure instanceof ApiError && failure.status === 400) || Object.keys(errors).length === 0) && (
-            <MessageBar intent="error" className={styles.error}>
-              <MessageBarBody>{errorMessage(failure, t)}</MessageBarBody>
-            </MessageBar>
-          )}
           <fieldset disabled={pending} className={mergeClasses(styles.grid, local.form)} style={{ border: 0, margin: 0, padding: 0 }}>
             <Field label={t('time.fields.organization')} required className={styles.wide} validationMessage={errors.organizationId}>
               {taskContext ? <Input value={taskContext.organization.name} readOnly /> : <TimeOrganizationPicker value={organization} onChange={changeOrganization} scope={scope} disabled={pending} />}
@@ -310,8 +363,14 @@ function TimeEntryForm({ entry, defaultDate, taskContext, onClose, onDirtyChange
                 onChange={(_, d) => { clearTicketContext(); setTicket(d.value); }} />
               {ticketId && !taskContext && <Button size="small" className={local.manual} onClick={clearTicketContext}>{t('taskTicket.useManual')}</Button>}
             </Field>
+            {canSendToGo && <div className={local.record}>
+              <Checkbox label={t('portal.goReview')} checked={sendToGo} onChange={(_, d) => {
+                setSendToGo(Boolean(d.checked)); setRecordInAtera(false);
+              }} />
+              <Text className={local.recordHint}>{t('portal.goHint')}</Text>
+            </div>}
             {canRecord && <div className={local.record}>
-              <Checkbox checked={recordInAtera} onChange={(_, d) => setRecordInAtera(Boolean(d.checked))} label={t('time.recordInAtera')}
+              <Checkbox checked={recordInAtera} onChange={(_, d) => { setRecordInAtera(Boolean(d.checked)); setSendToGo(false); }} label={t('time.recordInAtera')}
                 aria-describedby={recordHint} />
               <Text id={recordHint} className={local.recordHint}>{t('time.recordInAteraHint')}</Text>
             </div>}
@@ -328,9 +387,27 @@ function TimeEntryForm({ entry, defaultDate, taskContext, onClose, onDirtyChange
           {workTypes.error && <ErrorState error={workTypes.error} onRetry={() => void workTypes.refetch()} />}
           {projectOptions.error && <ErrorState error={projectOptions.error} onRetry={() => void projectOptions.refetch()} />}
         </DialogContent>
-        <DialogActions>
-          <Button onClick={onClose}>{t('common.cancel')}</Button>
-          <Button appearance="primary" type="submit" disabled={invalid || pending} disabledFocusable={pending}>
+        <DialogActions style={{ flexWrap: 'wrap', maxWidth: '100%', minWidth: 0 }}>
+          {!pending && (receipt.key || Boolean(failure)) && <div role="alert" tabIndex={-1} ref={notice}
+            style={{ flexBasis: '100%', maxHeight: '28vh', overflowY: 'auto', minWidth: 0 }}>
+            <MessageBar layout="multiline" intent={receipt.check.data ? 'success' : 'error'}>
+              <MessageBarBody>
+                {receipt.key ? <>
+                  <Text block>{t(receipt.check.isError ? 'portal.checkFailed' : receipt.check.data ? 'portal.timeFound'
+                    : receipt.check.data === false ? 'portal.timeMissing' : 'portal.timeUnknown')}</Text>
+                  {receipt.check.data !== true && <Button size="small" disabled={receipt.check.isFetching}
+                    onClick={() => void receipt.check.refetch()}>{t('portal.timeCheck')}</Button>}
+                  {receipt.check.isSuccess && !receipt.check.isFetching && <Button size="small" onClick={() => {
+                    receipt.separate(); hoursInput.current?.focus();
+                  }}>{t('portal.timeDifferent')}</Button>}
+                </> : errorMessage(failure, t)}
+              </MessageBarBody>
+            </MessageBar>
+          </div>}
+          <Button onClick={() => dirty && host ? host.cancel(onClose) : onClose()}>
+            {t('common.cancel')}
+          </Button>
+          <Button appearance="primary" type="submit" disabled={invalid || pending || receipt.blocked} disabledFocusable={pending}>
             {entry ? t('common.save') : t('time.register')}
           </Button>
         </DialogActions>

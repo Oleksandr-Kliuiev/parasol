@@ -1,3 +1,4 @@
+import { NARROW_SCREEN, useMediaQuery } from '../../shared/utils/useMediaQuery';
 import { useId, useRef } from 'react';
 import { makeStyles, mergeClasses, tokens } from '@fluentui/react-components';
 import { useTranslation } from 'react-i18next';
@@ -41,6 +42,7 @@ export function MyDayLayoutSwitch({ options, value, onChange, failed }: {
 }) {
   const { t } = useTranslation();
   const styles = useStyles();
+  const narrow = useMediaQuery(NARROW_SCREEN);
   const label = useId();
   const name = useId();
   const root = useRef<HTMLDivElement>(null);
@@ -49,6 +51,10 @@ export function MyDayLayoutSwitch({ options, value, onChange, failed }: {
   if (options.length < 2) return null;
   return (<>
     <div ref={root} className={styles.root}>
+      {narrow ? <select style={{ minHeight: 34, borderRadius: 8, maxWidth: '100%', font: 'inherit' }}
+        aria-label={t('myDay.layout.label')} value={value} onChange={event => onChange(event.target.value as MyDayProfile)}>
+        {options.map(option => <option key={option} value={option}>{t('myDay.layout.' + option)}</option>)}
+      </select> : <>
       <span id={label} className={styles.label}>{t('myDay.layout.label')}</span>
       <div role="radiogroup" aria-labelledby={label} className={styles.group}>
         {options.map((option) => (
@@ -58,6 +64,7 @@ export function MyDayLayoutSwitch({ options, value, onChange, failed }: {
           </label>
         ))}
       </div>
+      </>}
     </div>
     <p role="status" className={failed ? styles.failed : styles.quiet}>{failed ? t('myDay.layout.saveFailed') : ''}</p>
   </>);

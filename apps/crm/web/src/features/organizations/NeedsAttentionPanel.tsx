@@ -1,3 +1,4 @@
+import { NARROW_SCREEN, useMediaQuery } from '../../shared/utils/useMediaQuery';
 import { useState } from 'react';
 import { Button, Text, makeStyles } from '@fluentui/react-components';
 import { AlertUrgent16Regular, CheckmarkCircle24Regular } from '@fluentui/react-icons';
@@ -36,11 +37,19 @@ export function NeedsAttentionPanel({ mine }: { mine: boolean }) {
   const { t } = useTranslation();
   const attention = useCustomerAttention(mine);
   const [all, setAll] = useState(false);
+  const [expanded, setExpanded] = useState(false);
   const data = attention.data;
-  return (
-    <Panel title={data ? t('customerFacts.attentionTitle', { count: data.total }) : t('customerFacts.attentionTitleBare')} icon={<AlertUrgent16Regular />} className={styles.panel}>
+  const narrow = useMediaQuery(NARROW_SCREEN);
+  if (narrow && attention.isSuccess && data?.total === 0) return null;
+  const title = data ? t('customerFacts.attentionTitle', { count: data.total }) : t('customerFacts.attentionTitleBare');
+  const compact = narrow && attention.isSuccess && data != null;
+  return <>
+    {compact && <Button className={styles.panel} appearance="subtle" icon={<AlertUrgent16Regular />}
+      aria-expanded={expanded} onClick={() => setExpanded(value => !value)}>{title}</Button>}
+    {(!compact || expanded) && <Panel title={title} icon={<AlertUrgent16Regular />} className={styles.panel}>
       {attention.isPending ? <Text className={styles.who}>{t('common.loading')}</Text>
-        : attention.isError || data == null ? <Text className={styles.who}>{t('customerFacts.attentionUnread')}</Text>
+        : attention.isError || data == null ? <><Text className={styles.who}>{t('customerFacts.attentionUnread')}</Text>
+          <Button onClick={() => void attention.refetch()}>{t('common.retry')}</Button></>
         : data.items.length === 0 ? <EmptyState compact icon={<CheckmarkCircle24Regular />} message={t(mine ? 'customerFacts.attentionNoneMine' : 'customerFacts.attentionNone')} />
         : <>
           <ul className={styles.list}>
@@ -60,6 +69,6 @@ export function NeedsAttentionPanel({ mine }: { mine: boolean }) {
             {data.total > data.items.length && <Text className={styles.who}>{t('customerFacts.firstOf', { shown: data.items.length, total: data.total })}</Text>}
           </div>
         </>}
-    </Panel>
-  );
+    </Panel>}
+  </>;
 }

@@ -4,6 +4,7 @@ using System.Text;
 using System.Text.Json;
 using Crm.Authorization;
 using Crm.Billing.Contracts;
+using Microsoft.AspNetCore.TestHost;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 
@@ -115,6 +116,32 @@ public sealed class ListCompletenessTests(CrmWebFactory factory)
 
         seen.Distinct().Count().ShouldBe(seen.Count, "no invoice twice");
         seen.ToHashSet().IsSupersetOf(customer.Ids).ShouldBeTrue("none of the earlier invoices hidden by the newcomer");
+    }
+
+    private sealed class TicketClock(DateTimeOffset now) : TimeProvider
+    {
+        public override DateTimeOffset GetUtcNow() => now;
+    }
+
+    [Fact]
+    public async Task The_ticket_window_includes_the_exact_boundary_and_older_open_work()
+    {
+        var now = new DateTimeOffset(2026, 12, 12, 10, 0, 0, TimeSpan.Zero);
+        var cutoff = now.AddDays(-90);
+        var marker = Guid.NewGuid().ToString("N")[..9];
+        var organization = await SourceTaskTestSupport.Organization(factory);
+        Crm.Service.Contracts.ExternalTicket Ticket(int n, DateTimeOffset at, string status) => new(
+            $"window-{marker}", 1_000_000 + n, organization, null, $"Case {n}", status, "High",
+            null, null, null, null, null, null, null, at, null, null, null, null);
+        await factory.RunJobAsync<Crm.Service.Contracts.IServiceApi>(api => api.UpsertTicketsAsync([
+            Ticket(1, cutoff.AddSeconds(-1), "Closed"), Ticket(2, cutoff, "Closed"),
+            Ticket(3, cutoff.AddSeconds(1), "Closed"), Ticket(4, cutoff.AddYears(-1), "Open"),
+        ], Ct));
+        await using var host = factory.WithWebHostBuilder(builder => builder.ConfigureTestServices(services =>
+            services.AddSingleton<TimeProvider>(new TicketClock(now))));
+        using var admin = QuoteDocumentsTests.Client(host, CrmRoles.Admin, "window-" + marker);
+        var listed = await ItemsAsync(admin, $"/api/v1/service/tickets?organizationId={organization}", 2);
+        listed.Select(t => t.Item.GetProperty("title").GetString()).ShouldBe(["Case 4", "Case 3", "Case 2"]);
     }
 
     [Fact]
@@ -265,6 +292,11 @@ public sealed class ListCompletenessTests(CrmWebFactory factory)
         row.GetProperty("breachCount").GetInt32().ShouldBe(15);
         var listed = row.GetProperty("breaches").EnumerateArray().ToList();
         listed.Count.ShouldBe(10, "the worst ten are listed; the count says how many there are");
+        var nextPage = await admin.GetFromJsonAsync<JsonElement>(
+            $"/api/v1/service/sla-report?year=2026&month=8&organizationId={organizationId}&breachOffset=10", Ct);
+        var tail = nextPage.GetProperty("organizations")[0].GetProperty("breaches").EnumerateArray().ToArray();
+        tail.Length.ShouldBe(5);
+        listed.Concat(tail).Select(item => item.GetProperty("ticketId").GetGuid()).Distinct().Count().ShouldBe(15);
         listed.ShouldAllBe(b => b.GetProperty("title").GetString()!.StartsWith(marker, StringComparison.Ordinal));
     }
 
@@ -306,7 +338,7 @@ public sealed class ListCompletenessTests(CrmWebFactory factory)
         // A system of its own: a complete alert read resolves every other open alert of the system, and other tests mirror "atera".
         var system = $"dev12-{marker}";
         var organizationId = await admin.CreateOrganizationAsync(new { name = $"{marker} Drift AS", status = "Customer" });
-        var at = new DateTimeOffset(2026, 9, 1, 9, 0, 0, TimeSpan.Zero);
+        var at = DateTimeOffset.UtcNow.AddDays(-1); // Closed tickets must be inside the rolling 90-day list window.
 
         // 520 tickets (the old cap was 500), open and closed in turn, ten to an instant.
         var tickets = Enumerable.Range(0, 520).Select(i => new Crm.Service.Contracts.ExternalTicket(

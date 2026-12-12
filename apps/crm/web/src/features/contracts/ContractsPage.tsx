@@ -1,4 +1,5 @@
-import { useState, type ReactElement, type ReactNode } from 'react';
+import { useListReturn, useListState } from '../../shared/utils/useListReturn';
+import { type ReactElement, type ReactNode } from 'react';
 import { useNavigate, useSearchParams } from 'react-router';
 import {
   Button,
@@ -42,11 +43,12 @@ export function ContractsPage() {
   const navigate = useNavigate();
   const canWrite = useCan(Permissions.contractsWrite);
   const [params, setParams] = useSearchParams();
-  const [search, setSearch] = useState('');
+  const [search, setSearch] = useListState('search', '');
   const debounced = useDebouncedValue(search.trim());
   const status = (params.get('status') as ContractStatus | null) ?? null;
   const ending = params.get('ending') === '60';
   const contracts = useContracts({ search: debounced, status, endingWithinDays: ending ? 60 : null });
+  useListReturn(contracts);
   const rows = contracts.data?.pages.flatMap((p) => p.items) ?? [];
   const filterValue: StatusFilter = ending ? 'ending' : (status ?? '');
   const filtered = Boolean(debounced || filterValue);

@@ -107,3 +107,21 @@ it('takes minutes and clock times, says what it saves, and names what is wrong o
   await userEvent.click(screen.getByRole('button', { name: 'Save' })); await waitFor(() => expect(saves(fetch)).toHaveLength(1));
   expect(JSON.parse(saves(fetch)[0]![1].body as string)).toMatchObject({ hours: 0.75, externalTicketId: 909 });
 });
+
+it('accepts a copied ticket number, rejects scientific notation and resets Atera consent on change', async () => {
+  const fetch = vi.fn(async (url: string, init: RequestInit) => url.includes('/actions/kinds')
+    ? json([{ kind: 'time.record' }]) : init.method === 'POST' ? json({ id: 'time-one' }, 201) : fetchOptions(url));
+  vi.stubGlobal('fetch', fetch); renderTimeEntry(null);
+  await userEvent.click(await screen.findByRole('combobox', { name: 'Organization' }));
+  await userEvent.click(await screen.findByRole('option', { name: 'Synthetic customer' }));
+  const ticket = screen.getByRole('textbox', { name: 'Ticket' });
+  const change = (value: string) => fireEvent.change(ticket, { target: { value } });
+  change('1e3');
+  expect(screen.getByRole('button', { name: 'Register hours' })).toBeDisabled();
+  change('701');
+  await userEvent.click(await screen.findByRole('checkbox', { name: 'Also record in Atera' }));
+  change('#4711');
+  expect(screen.getByRole('checkbox', { name: 'Also record in Atera' })).not.toBeChecked();
+  await userEvent.click(screen.getByRole('button', { name: 'Register hours' }));
+  expect(JSON.parse(saves(fetch)[0]![1].body as string)).toMatchObject({ externalTicketId: 4711 });
+});

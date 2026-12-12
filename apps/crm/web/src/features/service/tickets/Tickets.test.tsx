@@ -62,7 +62,7 @@ describe('tickets (M39.2)', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Mine' }));
     await waitFor(() => expect(router.state.location.search).toBe('?mine=1'));
     await waitFor(() => expect(fetch.mock.calls.map(([url]) => url)).toContain('/api/v1/service/tickets?openOnly=true&mine=true&limit=25'));
-    await userEvent.click(screen.getByRole('button', { name: 'All' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Open + last 90 days' }));
     await waitFor(() => expect(fetch.mock.calls.map(([url]) => url)).toContain('/api/v1/service/tickets?mine=true&limit=25'));
   });
 
@@ -149,4 +149,183 @@ describe('tickets (M39.2)', () => {
     expect(await screen.findByRole('heading', { name: 'No access' })).toBeVisible();
     expect(fetch).not.toHaveBeenCalled();
   });
+});
+
+it('isolates audiences and protects a private draft on Back, Close and customer navigation', async () => {
+  const fetch = api(); vi.stubGlobal('fetch', fetch);
+  render(); await userEvent.click(await screen.findByText('#4711 Printer is down'));
+  const panel = within(await screen.findByRole('dialog', { name: '#4711 Printer is down' }));
+  await userEvent.click(panel.getByRole('radio', { name: 'Internal note' }));
+  fireEvent.change(panel.getByRole('textbox', { name: 'Note' }), { target: { value: 'Staff only' } });
+  await userEvent.click(panel.getByRole('radio', { name: 'Reply to the customer' }));
+  expect(panel.getByRole('textbox', { name: 'Reply' })).toHaveValue('');
+  expect(panel.getByRole('button', { name: 'Send the reply' })).toHaveAttribute('aria-disabled', 'true');
+  fireEvent.change(panel.getByRole('textbox', { name: 'Reply' }), { target: { value: 'Customer text' } });
+  await userEvent.click(panel.getByRole('button', { name: 'Close' }));
+  await screen.findByText('Leave without saving?');
+  await userEvent.click(screen.getByRole('button', { name: 'Keep editing' }));
+  await waitFor(() => expect(panel.getByRole('button', { name: 'Close' })).toHaveFocus());
+  expect(panel.getByRole('textbox', { name: 'Reply' })).toHaveValue('Customer text');
+  await userEvent.click(panel.getByRole('radio', { name: 'Internal note' }));
+  expect(panel.getByRole('textbox', { name: 'Note' })).toHaveValue('Staff only');
+  const customer = panel.getByRole('link', { name: 'Havbris AS' });
+  await userEvent.click(customer);
+  await userEvent.click(await screen.findByRole('button', { name: 'Keep editing' }));
+  await waitFor(() => expect(customer).toHaveFocus());
+  expect(await panel.findByRole('textbox', { name: 'Note' })).toHaveValue('Staff only');
+  expect(fetch.mock.calls.filter(([u]) => u.endsWith('/actions'))).toHaveLength(0);
+});
+
+it('a second read returning 404 removes both the cached contact and the command controls', async () => {
+  let n = 0;
+  vi.stubGlobal('fetch', api(u => u.endsWith('/tickets/t1') && ++n === 2 ? json({}, 404) : null));
+  render();
+  await userEvent.click(await screen.findByText('#4711 Printer is down'));
+  const old = within(await screen.findByRole('dialog', { name: '#4711 Printer is down' }));
+  await userEvent.click(old.getByRole('button', { name: 'Close' }));
+  await userEvent.click(await screen.findByRole('button', { name: '#4711 Printer is down' }));
+  await screen.findByText('Parasoll has no saved copy of this ticket.');
+  const current = within(screen.getByRole('dialog'));
+  expect(current.queryByText(/Kari Kunde/)).toBeNull();
+  expect(current.queryByRole('button', { name: 'Close ticket' })).toBeNull();
+  expect(current.queryByRole('textbox', { name: 'Reply' })).toBeNull();
+});
+
+it('keeps already loaded rows and retries only the failed continuation', async () => {
+  let pages = 0;
+  vi.stubGlobal('fetch', api(u => u.startsWith('/api/v1/service/tickets?') ? u.includes('cursor=')
+    ? ++pages === 1 ? json({}, 503) : json({ items: [ticket('t2', { externalId: 4712 })], totalCount: 2, nextCursor: null })
+    : json({ items: [ticket('t1')], totalCount: 2, nextCursor: 'next' }) : null));
+  render();
+  await userEvent.click(await screen.findByRole('button', { name: 'Load more' }));
+  await screen.findByText(/Could not load the next page/);
+  expect(screen.getByText('#4711 Printer is down')).toBeVisible();
+  await userEvent.click(screen.getByRole('button', { name: 'Try again' }));
+  expect(await screen.findByText('#4712 Printer is down')).toBeVisible();
+  expect(screen.getByText('#4711 Printer is down')).toBeVisible();
+});
+
+it('a lost reply is found by its original command key after the panel is remounted, with no second send', async () => {
+  const stored = { id: 'a1', system: 'atera', kind: 'ticket.reply', targetType: 'ticket', targetId: '4711', status: 'Succeeded',
+    parameters: { text: 'Synthetic reply' }, requestedBy: 'u1' };
+  let key = ''; let sends = 0;
+  const fetch = api((url, init) => {
+    if (url.endsWith('/actions/preview')) return json({
+      previewToken: 'token', system: 'atera', kind: 'ticket.reply', level: 'Standard',
+      target: { type: 'ticket', id: '4711', name: '#4711 Printer is down', organizationName: 'Havbris AS' },
+      effects: [], block: null, confirmation: { reason: false, typedName: false, freshSignIn: false, holdSeconds: 0 },
+    });
+    if (url === '/api/v1/actions') {
+      sends++; key = JSON.parse(String(init?.body)).commandKey;
+      throw new TypeError('Lost response');
+    }
+    if (url === '/api/v1/actions/by-command/' + key) return json(stored);
+    return null;
+  });
+  vi.stubGlobal('fetch', fetch);
+  const first = render('/tickets?ticket=t1');
+  const panel = within(await screen.findByRole('dialog', { name: '#4711 Printer is down' }));
+  fireEvent.change(panel.getByRole('textbox', { name: 'Reply' }), { target: { value: 'Synthetic reply' } });
+  await userEvent.click(panel.getByRole('button', { name: 'Send the reply' }));
+  const ask = within(await screen.findByRole('dialog', { name: 'Reply in #4711' }));
+  await waitFor(() => expect(ask.getByRole('button', { name: 'Send the reply' })).toBeEnabled());
+  await userEvent.click(ask.getByRole('button', { name: 'Send the reply' }));
+  await ask.findByText(/Could not reach the server/);
+  expect(key).toMatch(/^[a-f0-9-]{36}$/);
+  expect(JSON.stringify(sessionStorage)).not.toContain('Synthetic reply');
+  first.unmount();
+  render('/tickets?ticket=t1');
+  const back = within(await screen.findByRole('dialog', { name: '#4711 Printer is down' }));
+  await userEvent.click(back.getByRole('button', { name: 'Check the action log' }));
+  await back.findByText(/The log already contains/);
+  await userEvent.click(back.getByRole('button', { name: /Reviewed/ }));
+  expect(back.queryByText(/The log already contains/)).toBeNull();
+  expect(sends).toBe(1);
+  expect(JSON.stringify(sessionStorage)).not.toContain(key);
+});
+
+it('opens time directly with the verified customer and ticket, without inventing a source task', async () => {
+  const fetch = api((u, init) => {
+    if (u.startsWith('/api/v1/service/work-tickets?organizationId=o1&search=4711')) return json({
+      items: [ticket('t1')], nextCursor: null, totalCount: 1,
+    });
+    if (u.includes('work-types') || u.includes('actions/kinds')) return json([]);
+    if (u.includes('/projects')) return json(emptyLog);
+    if (u.endsWith('/time/entries') && init?.method === 'POST') return json({ id: 'time-id' }, 201);
+    return null;
+  });
+  vi.stubGlobal('fetch', fetch); render('/tickets?ticket=t1', ['service.read', 'time.own']);
+  await userEvent.click(await screen.findByRole('button', { name: 'Register hours' }));
+  const form = within(await screen.findByRole('dialog', { name: 'Register hours' }));
+  expect(form.getByRole('textbox', { name: 'Ticket' })).toHaveValue('#4711 · Printer is down');
+  fireEvent.change(form.getByRole('textbox', { name: 'Hours' }), { target: { value: '45 min' } });
+  fireEvent.change(form.getByRole('textbox', { name: 'Description' }), { target: { value: 'Work' } });
+  await userEvent.click(form.getByRole('button', { name: 'Register hours' }));
+  const req = fetch.mock.calls.find(([url]) => url.endsWith('/time/entries'));
+  expect(JSON.parse(String(req?.[1]?.body))).toMatchObject({ organizationId: 'o1', ticketId: 't1', externalTicketId: 4711,
+    sourceActivityId: null, hours: 0.75 });
+});
+
+it('keeps the query, mine filter, open ticket and focus when returning from the customer', async () => {
+  const fetch = api(u => u.startsWith('/api/v1/customers/organizations?') ? json(emptyLog) : null);
+  vi.stubGlobal('fetch', fetch);
+  const { router } = renderRoutes([page(<TicketsPage />, 'tickets'), page(<p>Customer view</p>, 'organizations/:id')],
+    '/tickets?mine=1', testUser(['service.read', 'customers.read']));
+  const search = screen.getByRole('searchbox', { name: 'Search title or number' });
+  await screen.findByRole('button', { name: '#4711 Printer is down' });
+  await userEvent.type(search, 'Printer');
+  expect(screen.queryByRole('button', { name: '#4711 Printer is down' })).not.toBeInTheDocument();
+  await waitFor(() => expect(fetch.mock.calls.some(([u]) => u.includes('search=Printer'))).toBe(true));
+  await userEvent.click(await screen.findByRole('button', { name: '#4711 Printer is down' }));
+  const first = within(await screen.findByRole('dialog', { name: '#4711 Printer is down' }));
+  await userEvent.click(first.getByRole('link', { name: 'Havbris AS' }));
+  await screen.findByText('Customer view');
+  await router.navigate(-1);
+  const back = within(await screen.findByRole('dialog', { name: '#4711 Printer is down' }));
+  await userEvent.click(back.getByRole('button', { name: 'Close' }));
+  await waitFor(() => expect(screen.getByRole('button', { name: '#4711 Printer is down' })).toHaveFocus());
+  expect(screen.getByRole('searchbox')).toHaveValue('Printer');
+  expect(new URLSearchParams(router.state.location.search).get('mine')).toBe('1');
+});
+
+it('only the explicit missing-receipt response unlocks a retry, using the original command id', async () => {
+  const slot = JSON.stringify(['ticket-command', 'u1', 'atera', 't1', 'reply']);
+  const key = crypto.randomUUID();
+  sessionStorage.setItem(slot, key);
+  let checks = 0;
+  const fetch = api(url => {
+    if (url === '/api/v1/actions/by-command/' + key) return ++checks === 1 ? json({}, 503) : json({ code: 'VND_NOT_FOUND' }, 404);
+    if (url.endsWith('/actions/preview')) return json({
+      previewToken: 'token', system: 'atera', kind: 'ticket.reply', level: 'Standard',
+      target: { type: 'ticket', id: '4711', name: '#4711 Printer is down', organizationName: 'Havbris AS' },
+      effects: [], block: null, confirmation: { reason: false, typedName: false, freshSignIn: false, holdSeconds: 0 },
+    });
+    if (url === '/api/v1/actions') return json({ code: 'VND_PREVIEW_STALE' }, 409);
+    return null;
+  });
+  vi.stubGlobal('fetch', fetch);
+  render('/tickets?ticket=t1');
+  const panel = within(await screen.findByRole('dialog', { name: '#4711 Printer is down' }));
+  fireEvent.change(panel.getByRole('textbox', { name: 'Reply' }), { target: { value: 'Synthetic reply' } });
+  const send = panel.getByRole('button', { name: 'Send the reply' });
+  const check = panel.getByRole('button', { name: 'Check the action log' });
+  expect(send).toHaveAttribute('aria-disabled', 'true');
+  await userEvent.click(send);
+  expect(fetch.mock.calls.some(([u]) => u.endsWith('/actions/preview'))).toBe(false);
+  await userEvent.click(check);
+  await panel.findByText(/Could not read the log/);
+  expect(send).toHaveAttribute('aria-disabled', 'true');
+  await userEvent.click(send);
+  expect(fetch.mock.calls.some(([u]) => u.endsWith('/actions/preview'))).toBe(false);
+  await userEvent.click(check);
+  await panel.findByText(/No receipt yet/);
+  await userEvent.click(send);
+  const ask = within(await screen.findByRole('dialog', { name: 'Reply in #4711' }));
+  const confirm = ask.getByRole('button', { name: 'Send the reply' });
+  await waitFor(() => expect(confirm).toBeEnabled());
+  await userEvent.click(confirm);
+  const writes = fetch.mock.calls.filter(([url]) => url === '/api/v1/actions');
+  expect(writes).toHaveLength(1);
+  expect(JSON.parse(String(writes[0]?.[1]?.body)).commandKey).toBe(key);
+  expect(sessionStorage.getItem(slot)).toBeNull();
 });

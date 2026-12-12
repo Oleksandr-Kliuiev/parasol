@@ -23,6 +23,73 @@ async function openTicket(page: Page, ticket: AteraTicket) {
   return panel;
 }
 
+test('time from a ticket survives Back, restores focus and checks an accepted request after a lost response', { tag: '@critical' }, async ({ page }) => {
+  test.setTimeout(180_000);
+  await signIn(page, 'Crm.Admin');
+  const customer = await linkedAteraCustomer(page, 'Tm');
+  const ticket = await ateraTicket(page, customer, { TicketTitle: customer.marker + ' time recovery' });
+  await customerMessage(page, ticket, 'Last customer message');
+  await syncTicket(page, ticket, 1);
+  await page.setViewportSize({ width: 390, height: 844 });
+  const panel = await openTicket(page, ticket);
+  await panel.getByRole('button', { name: 'Latest message' }).click();
+  await expect(panel.getByText('Last customer message')).toBeInViewport();
+  await panel.getByRole('button', { name: 'Go to answer box' }).click();
+  await expect(panel.getByRole('textbox', { name: 'Reply' })).toBeFocused();
+  const trigger = panel.getByRole('button', { name: 'Register hours' });
+  await trigger.click();
+  const form = page.getByRole('dialog', { name: 'Register hours', exact: true });
+  await form.getByRole('textbox', { name: 'Hours' }).fill('45 min');
+  await form.getByRole('textbox', { name: 'Description' }).fill(customer.marker);
+  await page.goBack();
+  await page.getByRole('button', { name: 'Keep editing' }).click();
+  await expect(form.getByRole('textbox', { name: 'Description' })).toHaveValue(customer.marker);
+  await expect(form.getByRole('textbox', { name: 'Hours' })).toHaveValue('45 min');
+  await form.getByRole('button', { name: 'Cancel' }).click();
+  await page.getByRole('button', { name: 'Discard', exact: true }).click();
+  await expect(trigger).toBeFocused();
+  await expect(page.getByRole('dialog')).toHaveCount(1);
+  await trigger.click();
+  await form.getByRole('textbox', { name: 'Hours' }).fill('45 min');
+  await form.getByRole('textbox', { name: 'Description' }).fill(customer.marker);
+  let accepted = 0;
+  await page.route('**/api/v1/time/entries', async route => {
+    if (route.request().method() !== 'POST') return route.continue();
+    const response = await route.fetch();
+    expect(response.status()).toBe(201);
+    accepted++;
+    await route.abort();
+  });
+  const save = form.getByRole('button', { name: 'Register hours' });
+  await save.click();
+  await expect(form.getByText(/^Your previous hours were saved/)).toBeInViewport({ ratio: 1 });
+  await expect(save).toBeDisabled();
+  await page.reload();
+  await trigger.click();
+  await expect(form.getByText(/^Your previous hours were saved/)).toBeVisible();
+  await expect(save).toBeDisabled();
+  expect(accepted).toBe(1);
+  const entries = await api.get<{ items: { hours: number; externalTicketId: number }[] }>(page,
+    '/api/v1/time/entries?organizationId=' + customer.organizationId);
+  expect(entries.items.filter(row => row.externalTicketId === ticket.TicketID)).toEqual([expect.objectContaining({ hours: 0.75 })]);
+
+  // A genuinely separate job with identical details is still possible, but only after a deliberate choice.
+  await page.unroute('**/api/v1/time/entries');
+  await form.getByRole('button', { name: 'Register separate work' }).click();
+  await form.getByRole('textbox', { name: 'Hours' }).fill('45 min');
+  await form.getByRole('textbox', { name: 'Description' }).fill(customer.marker);
+  await save.click();
+  await expect(page.getByRole('dialog')).toHaveCount(1);
+  await expect(trigger).toBeFocused();
+  for (const key of ['Tab', 'Shift+Tab']) {
+    await page.keyboard.press(key);
+    await expect.poll(() => panel.evaluate(element => element.contains(document.activeElement))).toBe(true);
+  }
+  const after = await api.get<{ items: { hours: number; externalTicketId: number }[] }>(page,
+    '/api/v1/time/entries?organizationId=' + customer.organizationId);
+  expect(after.items.filter(row => row.externalTicketId === ticket.TicketID).map(row => row.hours)).toEqual([0.75, 0.75]);
+});
+
 /** The confirmation's follow-up: the badge and the outcome the worker reported. */
 const followUp = (dialog: Locator) => dialog.getByRole('status');
 
@@ -107,6 +174,8 @@ test('a reply without a clear answer is never sent again and waits in the action
   await expect(detail.getByRole('status')).toContainText('Failed');
   await detail.getByRole('button', { name: 'Close', exact: true }).first().click();
 
+  await expect(log.getByRole('button', { name: /^Check needed/ })).toHaveAttribute('aria-pressed', 'true');
+  await expect(log.getByRole('button', { name: title, exact: true })).toHaveCount(0);
   const settled = await api.get<{ items: Array<{ status: string; outcomeCode: string; closeReason: string | null }> }>(page,
     `/api/v1/actions?targetType=ticket&targetId=${ticket.TicketID}`);
   expect(settled.items).toEqual([expect.objectContaining({ status: 'Failed', outcomeCode: 'VND_SETTLED_NOT_DONE', closeReason: 'No reply in the ticket in Atera at 10:05.' })]);

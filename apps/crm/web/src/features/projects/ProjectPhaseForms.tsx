@@ -94,7 +94,7 @@ export function PhaseForm({ project, phase, onClose }: { project: Project; phase
           </div>
         </DialogContent>
         <DialogActions>
-          <Button onClick={onClose}>{t('common.cancel')}</Button>
+          <Button data-dismiss-draft="" onClick={onClose}>{t('common.cancel')}</Button>
           <Button appearance="primary" type="submit" disabled={invalid}>
             {t('common.save')}
           </Button>
@@ -175,7 +175,7 @@ export function TaskForm({ projectId, phaseId, task, onClose }: { projectId: str
           </div>
         </DialogContent>
         <DialogActions>
-          <Button onClick={onClose}>{t('common.cancel')}</Button>
+          <Button data-dismiss-draft="" onClick={onClose}>{t('common.cancel')}</Button>
           <Button appearance="primary" type="submit" disabled={invalid}>
             {t('common.save')}
           </Button>

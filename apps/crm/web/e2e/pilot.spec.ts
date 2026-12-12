@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { api, createOrganization, marker, orgNumber, periodEnd, reserveBillingRun, signIn, toast } from './support';
+import { api, marker, pilotRun, reserveBillingRun, signIn, toast } from './support';
 
 const HEADER = 'orgnr;period;currency;group;productCode;quantity;amountExVat;externalRef';
 const STATEMENT = 'I have compared the independent figures with the CRM run, and every difference has an owner and an explanation.';
@@ -7,24 +7,7 @@ const STATEMENT = 'I have compared the independent figures with the CRM run, and
 test('Finance compares the independent figures with a run, explains the difference and signs', async ({ page }) => {
   test.setTimeout(180_000);
   const m = marker('Pil');
-  await signIn(page, 'Crm.Admin');
-  // The run is created first: that claims its month before anything depends on it.
-  const run = await reserveBillingRun(page, m);
-  const number = orgNumber();
-  const organization = await createOrganization(page, { name: `${m} Pilot AS`, status: 'Customer', orgNumber: number });
-  const product = await api.post<{ id: string }>(page, '/api/v1/catalog/products', {
-    sku: `${m}-MSP`, name: `${m} Managed services`, type: 'ManagedService', businessLine: 'Atera', unit: 'Piece',
-    billingPeriod: 'Monthly', vatRate: 25, listPrice: 750, unitCost: 300,
-  });
-  const contract = await api.post<{ id: string }>(page, '/api/v1/contracts', {
-    organizationId: organization.id, title: `${m} Avtale`, type: 'Msp', startDate: run.start, endDate: periodEnd(run), autoRenew: false,
-    renewalTermMonths: 0, noticePeriodDays: 30, invoiceFrequency: 'Monthly', invoiceTiming: 'InAdvance', indexation: false,
-  });
-  await api.post(page, `/api/v1/contracts/${contract.id}/lines`, { productId: product.id, quantityModel: 'Fixed', quantity: 2, unitPrice: 750, validFrom: run.start });
-  await api.post(page, `/api/v1/contracts/${contract.id}/activate`);
-
-  await signIn(page, 'Crm.Finance');
-  await api.runCommand(page, run.id, 'collect');
+  const { run, number } = await pilotRun(page, m);
 
   // The way in is the run page.
   await page.goto(`/billing/runs/${run.id}`);

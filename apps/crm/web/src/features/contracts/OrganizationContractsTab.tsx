@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { useNavigate } from 'react-router';
-import { Button, DialogSurface, makeStyles, useRestoreFocusTarget } from '@fluentui/react-components';
-import { Dialog } from '../../shared/components/Dialog';
+import { Button, makeStyles, useRestoreFocusTarget } from '@fluentui/react-components';
+import { DraftDialog } from '../../shared/forms/DraftDialog';
 import { Add20Regular, DocumentText16Regular, HourglassHalf16Regular } from '@fluentui/react-icons';
 import { useTranslation } from 'react-i18next';
 import { Permissions, useCan } from '../../auth/CurrentUserContext';
@@ -56,9 +56,7 @@ export function OrganizationContractsTab({ organizationId }: { organizationId: s
       >
         <HourBankList organizationId={organizationId} />
       </Panel>
-      <Dialog open={addingBank} onOpenChange={(_, d) => !d.open && setAddingBank(false)}>
-        <DialogSurface><HourBankForm organizationId={organizationId} contractId={null} onClose={() => setAddingBank(false)} /></DialogSurface>
-      </Dialog>
+      <DraftDialog open={addingBank} onDismiss={() => setAddingBank(false)}><HourBankForm organizationId={organizationId} contractId={null} onClose={() => setAddingBank(false)} /></DraftDialog>
     </div>
   );
 }

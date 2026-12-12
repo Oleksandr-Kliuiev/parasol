@@ -83,12 +83,12 @@ function ConnectionStatus({ employeeId, permissionsKey }: { employeeId: string; 
           {view.integrations.map((integration) => <IntegrationCard key={integration.system} integration={integration} />)}
           <WorkerCard view={view} />
         </div>
-        {/* What people asked the vendors to do (M39.1): read on its own, so the status above never waits for the log. */}
-        <ActionLogPanel />
-        <Text className={styles.note}>
-          {t('connectionStatus.administrationNote')} <AppLink to="/admin/integrations">{t('connectionStatus.openAdministration')}</AppLink>
-        </Text>
       </>}
+      {/* A refresh must not close a verdict or reset the log filter. Drop both on lost access or invalid data. */}
+      {query.data && !query.isError && <ActionLogPanel />}
+      {view && <Text className={styles.note}>
+          {t('connectionStatus.administrationNote')} <AppLink to="/admin/integrations">{t('connectionStatus.openAdministration')}</AppLink>
+        </Text>}
     </div>
   </>;
 }

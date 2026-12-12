@@ -18,8 +18,8 @@ export const queuePageSize = 25;
  * both in the server's order. The counts are of the whole filter, and the reads say how fresh the stored alerts are, both from the
  * newest answer (DEV-12).
  */
-export function useAlertQueue(filters: AlertQueueFilters) {
-  const list = usePagedList<Alert>(['service', 'alerts', 'queue', filters], '/api/v1/service/alerts', {
+export function useAlertQueue(filters: AlertQueueFilters, revision = '') {
+  const list = usePagedList<Alert>(['service', 'alerts', 'queue', filters, revision], '/api/v1/service/alerts', {
     state: filters.state === 'Open' ? undefined : filters.state,
     severity: filters.severity ?? undefined,
     organizationId: filters.organizationId ?? undefined,

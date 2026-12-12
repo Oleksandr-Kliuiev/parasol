@@ -92,7 +92,7 @@ export function KpiTile({ icon, tone = 'ember', label, value, foot, to }: KpiTil
   useReveal(ref, 'tile');
   const content = (
     <>
-      <div className={styles.body}>
+      <div className={styles.body} data-kpi-body="">
         <div className={styles.top}>
           <span className={styles.icon} style={{ color: tones[tone].text }} aria-hidden>
             {icon}
@@ -106,7 +106,7 @@ export function KpiTile({ icon, tone = 'ember', label, value, foot, to }: KpiTil
         <span className={styles.label}>{label}</span>
         <span className={styles.value}>{countable(value)}</span>
       </div>
-      {foot && <div className={styles.foot}>{foot}</div>}
+      {foot && <div className={styles.foot} data-kpi-foot="">{foot}</div>}
     </>
   );
   return to ? (
@@ -119,6 +119,15 @@ export function KpiTile({ icon, tone = 'ember', label, value, foot, to }: KpiTil
 }
 
 const useRowStyles = makeStyles({
+  compact: {
+    '@media (max-width: 600px)': {
+      gap: '8px',
+      '& > *': { borderRadius: '12px' },
+      '& [data-kpi-body]': { gap: '4px', padding: '8px 10px', gridTemplateRows: 'auto 1fr' },
+      '& [data-kpi-body] > div': { display: 'none' },
+      '& [data-kpi-foot]': { padding: '5px 10px', fontSize: '12px', lineHeight: '16px' },
+    },
+  },
   row: {
     display: 'grid',
     gridTemplateColumns: 'repeat(4, minmax(0, 1fr))',
@@ -130,10 +139,10 @@ const useRowStyles = makeStyles({
 });
 
 /** Four tiles in a row on desktop, two on tablets and phones. */
-export function KpiRow({ children, label }: { children: ReactNode; label: string }) {
+export function KpiRow({ children, label, compact }: { children: ReactNode; label: string; compact?: boolean }) {
   const styles = useRowStyles();
   return (
-    <section className={styles.row} aria-label={label}>
+    <section className={mergeClasses(styles.row, compact && styles.compact)} aria-label={label}>
       {children}
     </section>
   );

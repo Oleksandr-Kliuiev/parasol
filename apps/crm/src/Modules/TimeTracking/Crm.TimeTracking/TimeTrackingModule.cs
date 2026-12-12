@@ -48,6 +48,13 @@ public static class TimeTrackingModule
             .RequirePermission(Permissions.TimeRead).RequirePermission(Permissions.FinanceRead)
             .RequirePermission(Permissions.ContractsRead).RequirePermission(Permissions.BillingRead).RequirePermission(Permissions.CustomersRead);
 
+        group.MapGet("/entries/receipts/{requestId:guid}", async (Guid requestId, TimeEntryService service, HttpResponse http, CancellationToken ct) =>
+            {
+                http.Headers.CacheControl = "no-store";
+                return Results.Ok(new { accepted = await service.WasAcceptedAsync(requestId, ct) });
+            })
+            .RequirePermission(Permissions.TimeOwn, Permissions.TimeManage);
+
         group.MapPost("/entries", async (TimeEntryRequest request, TimeEntryService service, CancellationToken ct) =>
                 (await service.CreateAsync(request, ct)).ToHttpResult(e => Results.Created($"/api/v1/time/entries/{e.Id}", e)))
             .Validate<TimeEntryRequest>()

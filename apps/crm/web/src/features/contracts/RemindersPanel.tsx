@@ -5,6 +5,7 @@ import { h } from '../../app/hearth';
 import { Permissions, useCan } from '../../auth/CurrentUserContext';
 import { AppLink } from '../../shared/components/AppLink';
 import { EmptyState } from '../../shared/components/EmptyState';
+import { ErrorState } from '../../shared/components/ErrorState';
 import { ListFooter } from '../../shared/components/ListFooter';
 import { Panel } from '../../shared/components/Panel';
 import { useNotify } from '../../shared/components/useNotify';
@@ -41,7 +42,7 @@ export function RemindersPanel() {
   const { t } = useTranslation();
   const notify = useNotify();
   const reminders = useReminders({ mine: true });
-  const data = reminders.items;
+  const data = reminders.isSuccess ? reminders.items : [];
   const acknowledge = useAcknowledgeReminder();
   // Acknowledging changes a shared record, so it needs the contract write right (the server enforces it).
   const canAcknowledge = useCan(Permissions.contractsWrite);
@@ -85,7 +86,8 @@ export function RemindersPanel() {
           <SkeletonItem />
         </Skeleton>
       )}
-      {!reminders.isPending && data.length === 0 && <EmptyState compact icon={<CalendarCheckmark24Regular />} message={t('myDay.remindersEmpty')} />}
+      {reminders.isError && <ErrorState error={reminders.error} onRetry={() => void reminders.refetch()} />}
+      {reminders.isSuccess && data.length === 0 && <EmptyState compact icon={<CalendarCheckmark24Regular />} message={t('myDay.remindersEmpty')} />}
       {data.length > 0 && (
         <ul className={`${styles.list} h-stagger`}>
           {data.map((r) => {

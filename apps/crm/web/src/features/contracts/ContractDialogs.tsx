@@ -1,3 +1,4 @@
+import { CheckFailure } from '../../shared/components/CheckFailure';
 import { useState } from 'react';
 import {
   Button,
@@ -20,7 +21,7 @@ import { errorMessage } from '../../shared/utils/errors';
 import { blankToNull, formatDate, formatMoney, parseDecimal, todayIso } from '../../shared/utils/format';
 import { ProductPicker } from '../catalog/ProductPicker';
 import type { ProductListItem } from '../catalog/types';
-import { useContractActions, useHourBankActions } from './api';
+import { useContractActions, useHourBankActions, useHourBanks } from './api';
 import { useDialogStyles } from './dialogStyles';
 import { deviceFilters, quantityModels, type Contract, type ContractLine, type DeviceFilter, type HourBankEntryKind, type QuantityModel } from './types';
 
@@ -130,7 +131,7 @@ export function LineForm({ contract, onClose }: { contract: Contract; onClose: (
           </div>
         </DialogContent>
         <DialogActions>
-          <Button onClick={onClose}>{t('common.cancel')}</Button>
+          <Button data-dismiss-draft="" onClick={onClose}>{t('common.cancel')}</Button>
           <Button appearance="primary" type="submit" disabled={invalid || actions.addLine.isPending}>
             {t('contracts.lines.add')}
           </Button>
@@ -212,7 +213,7 @@ export function ReviseLineForm({ contract, line, onClose }: { contract: Contract
           </div>
         </DialogContent>
         <DialogActions>
-          <Button onClick={onClose}>{t('common.cancel')}</Button>
+          <Button data-dismiss-draft="" onClick={onClose}>{t('common.cancel')}</Button>
           <Button appearance="primary" type="submit" disabled={invalid || actions.reviseLine.isPending}>
             {t('common.save')}
           </Button>
@@ -287,7 +288,7 @@ export function DateActionForm({
           </div>
         </DialogContent>
         <DialogActions>
-          <Button onClick={onClose}>{t('common.cancel')}</Button>
+          <Button data-dismiss-draft="" onClick={onClose}>{t('common.cancel')}</Button>
           <Button appearance="primary" type="submit" disabled={!date || tooEarly || mutation.isPending}>
             {t(`contracts.dateActions.${kind}.confirm`)}
           </Button>
@@ -302,6 +303,7 @@ export function HourBankForm({ organizationId, contractId, onClose }: { organiza
   const { t } = useTranslation();
   const notify = useNotify();
   const actions = useHourBankActions();
+  const banks = useHourBanks({ contractId: contractId ?? undefined, organizationId: contractId ? undefined : organizationId, includeClosed: true });
   const canSeePrices = useCan(Permissions.financeRead);
   const [name, setName] = useState(t('contracts.hourBanks.defaultName'));
   const [hours, setHours] = useState('20');
@@ -328,6 +330,7 @@ export function HourBankForm({ organizationId, contractId, onClose }: { organiza
       <DialogBody>
         <DialogTitle>{t('contracts.hourBanks.new')}</DialogTitle>
         <DialogContent>
+          {banks.error && <CheckFailure message={t('portal.banksError')} retry={banks.refetch} />}
           <ServerError error={actions.create.error} />
           <div className={styles.grid}>
             <Field label={t('contracts.fields.name')} required className={styles.wide}>
@@ -350,7 +353,7 @@ export function HourBankForm({ organizationId, contractId, onClose }: { organiza
           </div>
         </DialogContent>
         <DialogActions>
-          <Button onClick={onClose}>{t('common.cancel')}</Button>
+          <Button data-dismiss-draft="" onClick={onClose}>{t('common.cancel')}</Button>
           <Button appearance="primary" type="submit" disabled={invalid || actions.create.isPending}>
             {t('common.create')}
           </Button>
@@ -411,7 +414,7 @@ export function HourBankEntryForm({ bankId, onClose }: { bankId: string; onClose
           </div>
         </DialogContent>
         <DialogActions>
-          <Button onClick={onClose}>{t('common.cancel')}</Button>
+          <Button data-dismiss-draft="" onClick={onClose}>{t('common.cancel')}</Button>
           <Button appearance="primary" type="submit" disabled={invalid || actions.addEntry.isPending}>
             {t('common.save')}
           </Button>

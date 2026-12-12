@@ -22,6 +22,35 @@ public sealed class ActivityFocusApiTests(CrmWebFactory factory)
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
     [Fact]
+    public async Task Personal_pages_order_by_deadline_then_undated_without_drops_at_the_boundary()
+    {
+        var org = await Organization(factory);
+        using var employee = factory.ClientAs(CrmRoles.Technician, "due-" + Guid.NewGuid().ToString("N"));
+        var id = await employee.UserIdAsync();
+        var now = new DateTimeOffset(2026, 12, 10, 10, 0, 0, TimeSpan.Zero);
+        await using var scope = factory.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<ActivitiesDbContext>();
+        for (var i = 0; i < 13; i++)
+        {
+            DateTimeOffset? due = i switch { 10 => now.AddDays(1), 11 => now.AddDays(-1), 12 => now, _ => null };
+            db.Activities.Add(Activity.Create(new(ActivityType.Task, org, null, null, null,
+                $"Task {i}", null, due, ActivityPriority.Normal, id), now.AddMinutes(i)).Value);
+        }
+        await db.SaveChangesAsync(Ct);
+        var subjects = new List<string>();
+        for (string? cursor = null; ;)
+        {
+            var next = cursor is null ? "" : "&cursor=" + Uri.EscapeDataString(cursor);
+            var result = await Page(employee, $"?organizationId={org}&mine=true&open=true&limit=3{next}");
+            subjects.AddRange(result.GetProperty("items").EnumerateArray().Select(item => item.GetProperty("subject").GetString()!));
+            subjects.Count.ShouldBeLessThanOrEqualTo(13);
+            cursor = result.GetProperty("nextCursor").GetString();
+            if (cursor is null) break;
+        }
+        subjects.ShouldBe(new[] { 11, 12, 10, 9, 8, 7, 6, 5, 4, 3, 2, 1, 0 }.Select(i => $"Task {i}"));
+    }
+
+    [Fact]
     public async Task An_older_generic_source_Task_beyond_the_default_page_is_selected_once_with_its_editable_DTO()
     {
         var organization = await Organization(factory);

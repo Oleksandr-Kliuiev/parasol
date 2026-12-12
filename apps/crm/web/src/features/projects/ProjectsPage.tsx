@@ -1,9 +1,9 @@
+import { useListReturn, useListState } from '../../shared/utils/useListReturn';
 import { useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router';
 import {
   Badge,
   Button,
-  DialogSurface,
   ProgressBar,
   SearchBox,
   Skeleton,
@@ -19,7 +19,7 @@ import {
   makeStyles,
   useRestoreFocusTarget,
 } from '@fluentui/react-components';
-import { Dialog } from '../../shared/components/Dialog';
+import { DraftDialog } from '../../shared/forms/DraftDialog';
 import { Add20Regular, Briefcase16Regular, Briefcase24Regular } from '@fluentui/react-icons';
 import { RecordCell } from '../organizations/RecordCell';
 import { useTranslation } from 'react-i18next';
@@ -57,12 +57,13 @@ export function ProjectsPage() {
   // DEV-09: a technician sees the projects they are on, and is told so.
   const allProjects = useCurrentUser().recordScope.allProjects;
   const [params, setParams] = useSearchParams();
-  const [search, setSearch] = useState('');
+  const [search, setSearch] = useListState('search', '');
   const [creating, setCreating] = useState(false);
   const debounced = useDebouncedValue(search.trim());
   const restoreFocusTarget = useRestoreFocusTarget();
   const openOnly = params.get('all') !== 'true';
   const projects = useProjects({ search: debounced, openOnly });
+  useListReturn(projects);
   const { items: data, error, isPending, refetch } = projects;
 
   return (
@@ -102,7 +103,7 @@ export function ProjectsPage() {
       {error ? (
         <ErrorState error={error} onRetry={() => void refetch()} />
       ) : (
-        <ScrollTable className={catalog.tableWrap}>
+        <ScrollTable mobileCards className={catalog.tableWrap}>
           <Table className={catalog.table} style={{ minWidth: 1060 }} aria-label={t('projects.title')}>
             <TableHeader>
               <TableRow>
@@ -173,8 +174,7 @@ export function ProjectsPage() {
         </ScrollTable>
       )}
 
-      <Dialog open={creating} onOpenChange={(_, d) => !d.open && setCreating(false)}>
-        <DialogSurface>
+      <DraftDialog open={creating} onDismiss={() => setCreating(false)}>
           <ProjectDialog
             onClose={() => setCreating(false)}
             onCreated={(id) => {
@@ -182,8 +182,7 @@ export function ProjectsPage() {
               void navigate(`/projects/${id}`);
             }}
           />
-        </DialogSurface>
-      </Dialog>
+        </DraftDialog>
     </>
   );
 }

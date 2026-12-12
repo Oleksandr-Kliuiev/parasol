@@ -63,6 +63,7 @@ builder.Services
     .AddIntegrationsCore(builder.Configuration)
     .AddMicrosoftGraphIntegration(builder.Configuration)
     .AddPowerOfficeIntegration(builder.Configuration)
+    .AddPowerOfficeTimeWorker()
     .AddAteraIntegration(builder.Configuration)
     .AddPartnerCenterIntegration(builder.Configuration);
 

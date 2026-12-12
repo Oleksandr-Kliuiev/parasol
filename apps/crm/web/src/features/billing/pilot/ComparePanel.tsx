@@ -55,7 +55,7 @@ export function ComparePanel({ runId, onResult }: { runId: string; onResult: (re
   };
 
   return (
-    <Panel title={t('pilot.compare.title')} icon={<DataHistogram16Regular />}>
+    <Panel jumpId="compare" title={t('pilot.compare.title')} icon={<DataHistogram16Regular />}>
       <p className={styles.lead}>{t('pilot.compare.intro')}</p>
       <div className={local.form}>
         <div className={local.format}>

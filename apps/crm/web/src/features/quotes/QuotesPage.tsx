@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useListReturn, useListState } from '../../shared/utils/useListReturn';
 import { useNavigate } from 'react-router';
 import {
   Button,
@@ -55,10 +55,10 @@ export function QuotesPage() {
   // DEV-09: a user limited to their own quotes is told so, and "only mine" is what they always get.
   const allQuotes = useCurrentUser().recordScope.allQuotes;
   const isPhone = useMediaQuery('(max-width: 700px)');
-  const [search, setSearch] = useState('');
-  const [status, setStatus] = useState<QuoteStatus | ''>('');
-  const [mine, setMine] = useState(false);
-  const [awaitingApproval, setAwaitingApproval] = useState(false);
+  const [search, setSearch] = useListState('search', '');
+  const [status, setStatus] = useListState<QuoteStatus | ''>('status', '');
+  const [mine, setMine] = useListState('mine', false);
+  const [awaitingApproval, setAwaitingApproval] = useListState('awaitingApproval', false);
   const filters = {
     search: useDebouncedValue(search),
     status: status === '' ? null : status,
@@ -66,6 +66,7 @@ export function QuotesPage() {
     awaitingApproval: awaitingApproval || undefined,
   };
   const quotes = useQuotes(filters);
+  useListReturn(quotes);
   const { items: data, error, isPending, refetch } = quotes;
   const empty = !isPending && data.length === 0 && (
     <EmptyState icon={<DocumentBulletList24Regular />} message={t('quotes.empty')} />

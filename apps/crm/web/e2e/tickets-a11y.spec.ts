@@ -48,6 +48,12 @@ test('tickets, a ticket panel, the action confirmation, the action log and the A
     await page.keyboard.press('Escape');
     await expect(confirm).toHaveCount(0);
     await page.keyboard.press('Escape');
+    await page.getByRole('button', { name: 'Keep editing' }).click();
+    await expect(page.getByRole('alertdialog')).toHaveCount(0);
+    await expect(panel.getByRole('textbox', { name: 'Reply', exact: true })).toHaveValue('Vi ser på det i dag.');
+    await expect(panel.getByRole('button', { name: 'Send the reply', exact: true })).toBeFocused();
+    await page.keyboard.press('Escape');
+    await page.getByRole('button', { name: 'Leave and discard' }).click();
     await expect(panel).toHaveCount(0); await expect(open).toBeFocused();
 
     await page.goto('/connections');

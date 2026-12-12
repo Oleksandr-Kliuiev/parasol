@@ -17,13 +17,13 @@ export const serviceKeys = {
 };
 
 /** FR-SRV-04: response and resolution against the contract's SLA, counted in support hours only. */
-export function useSlaReport(period: string, organizationId?: string) {
+export function useSlaReport(period: string, organizationId?: string, breachOffset?: number) {
   const [year, month] = period.split('-');
   return useQuery({
-    queryKey: serviceKeys.slaReport(period, organizationId),
+    queryKey: [...serviceKeys.slaReport(period, organizationId), breachOffset ?? 0],
     enabled: Boolean(year && month),
     queryFn: async ({ signal }) =>
-      (await api.get<SlaReport>(`${BASE}/sla-report${query({ year, month, organizationId })}`, signal)).data,
+      (await api.get<SlaReport>(`${BASE}/sla-report${query({ year, month, organizationId, breachOffset })}`, signal)).data,
   });
 }
 

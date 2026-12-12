@@ -5,6 +5,7 @@ import { useTranslation } from 'react-i18next';
 import { h } from '../../app/hearth';
 import { CompactControls } from '../../app/hearthStyles';
 import { localeOf } from '../../i18n';
+import { Permissions, useCan } from '../../auth/CurrentUserContext';
 import { AppLink } from '../../shared/components/AppLink';
 import { formatDate, formatNumber } from '../../shared/utils/format';
 import type { TimeEntry, TimeEntryStatus } from './types';
@@ -104,20 +105,22 @@ interface TimesheetDayProps {
   today: boolean;
   entries: TimeEntry[];
   loading: boolean;
+  onPowerOffice?: (id: string) => void;
   onRegister: (date: string) => void;
   onEdit: (entry: TimeEntry) => void;
   onRemove: (entry: TimeEntry) => void;
 }
 
 /** A day of the timesheet; a day without hours is one quiet line with its register action. */
-export function TimesheetDay({ day, today, entries, loading, onRegister, onEdit, onRemove }: TimesheetDayProps) {
+export function TimesheetDay({ day, today, entries, loading, onRegister, onEdit, onRemove, onPowerOffice }: TimesheetDayProps) {
   const styles = useStyles();
   const { t, i18n } = useTranslation();
   const restoreFocusTarget = useRestoreFocusTarget();
   const headingId = useId();
+  const serviceRead = useCan(Permissions.serviceRead);
   const total = entries.reduce((sum, e) => sum + e.hours, 0);
   return (
-    <section className={styles.day} aria-labelledby={headingId}>
+    <section id={'day-' + day} tabIndex={-1} className={styles.day} aria-labelledby={headingId}>
       <span className={mergeClasses(styles.date, today && styles.today)} aria-hidden>
         <span className={styles.weekday}>{weekdayOf(day, i18n.language, 'short').replace('.', '')}</span>
         <span className={mergeClasses(styles.dayNumber, today && styles.todayNumber)}>{Number(day.slice(8, 10))}</span>
@@ -140,10 +143,13 @@ export function TimesheetDay({ day, today, entries, loading, onRegister, onEdit,
       {entries.length > 0 && (
         <ul className={styles.list}>
           {entries.map((entry) => (
-            <li key={entry.id} className={styles.entry}>
+            <li key={entry.id} id={'entry-' + entry.id} tabIndex={-1} className={styles.entry}>
               <span className={styles.hours}>{formatNumber(entry.hours)} {t('contracts.hoursShort')}</span>
               <span className={styles.work}>
                 <AppLink to={`/organizations/${entry.organizationId}`} className={styles.org}>{entry.organizationName}</AppLink>
+                {entry.externalTicketId && (serviceRead && entry.ticketId
+                  ? <AppLink to={'/tickets?ticket=' + encodeURIComponent(entry.ticketId)}>#{entry.externalTicketId}</AppLink>
+                  : <span>#{entry.externalTicketId}</span>)}
                 {(entry.description ?? entry.ticketTitle) && <span className={styles.description}>{entry.description ?? entry.ticketTitle}</span>}
               </span>
               <span className={styles.side}>
@@ -151,6 +157,9 @@ export function TimesheetDay({ day, today, entries, loading, onRegister, onEdit,
                 {!entry.billable && entry.status !== 'NonBillable' && <Badge appearance="tint" color="subtle">{t('time.nonBillable')}</Badge>}
                 {entry.source === 'Atera' && <Badge appearance="tint" color="informative">Atera</Badge>}
                 <Badge appearance="tint" color={statusColor[entry.status]}>{t(`time.statuses.${entry.status}`)}</Badge>
+                {entry.source === 'Crm' && onPowerOffice && <Button {...restoreFocusTarget} size="small"
+                  aria-label={t('portal.goNamed', { organization: entry.organizationName, hours: formatNumber(entry.hours), date: formatDate(day) })}
+                  id={'go-' + entry.id} onClick={() => onPowerOffice(entry.id)}>PowerOffice</Button>}
                 {entry.source === 'Crm' && entry.status === 'New' && !entry.isLocked && (
                   <span className={styles.actions}>
                     <Button {...restoreFocusTarget} size="small" appearance="subtle" icon={<Edit20Regular />}

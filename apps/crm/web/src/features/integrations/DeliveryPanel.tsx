@@ -93,7 +93,7 @@ export function DeliveryPanel() {
     });
 
   return (
-    <Panel title={t('delivery.title')} icon={<Send16Regular />}>
+    <Panel jumpId="delivery" title={t('delivery.title')} icon={<Send16Regular />}>
       <div className={styles.stack}>
         <p className={styles.note}>{t('delivery.description')}</p>
         {results.length > 0 && <ul className={styles.results} aria-label={t('monitoring.operationResults')} aria-live="polite">{results.map((r) => <li key={`${r.module}/${r.id}`}>{r.module} / {r.id}: {t(`monitoring.operationStatus.${r.status}`)}</li>)}</ul>}
@@ -126,7 +126,7 @@ export function DeliveryPanel() {
                 {chosen.length >= MAX_REPLAY && <Text className={styles.muted}>{t('delivery.limit', { max: MAX_REPLAY })}</Text>}
               </div>
             )}
-            <ScrollTable className={table.inset}>
+            <ScrollTable mobileCards className={table.inset}>
               <Table size="small" className={mergeClasses(table.min880, table.roomy)} aria-label={t('delivery.title')}>
                 <TableHeader>
                   <TableRow>

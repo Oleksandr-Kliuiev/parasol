@@ -58,9 +58,9 @@ public class AnalyticsApiTests(CrmWebFactory factory)
         (await admin.PostAsync($"/api/v1/contracts/{contractId}/activate", null)).StatusCode.ShouldBe(HttpStatusCode.OK);
 
         // Friday 16:30 → Monday 09:15 is 75 minutes of 8×5 support time: inside the two-hour P2 target.
-        var friday = new DateTimeOffset(new DateTime(2026, 9, 25, 16, 30, 0), TimeSpan.Zero);
+        var friday = new DateTimeOffset(new DateTime(2026, 9, 25, 16, 30, 0), TimeSpan.FromHours(2));
         // Wednesday 09:00 → 11:00 is two hours: past the one-hour P1 target.
-        var wednesday = new DateTimeOffset(new DateTime(2026, 9, 23, 9, 0, 0), TimeSpan.Zero);
+        var wednesday = new DateTimeOffset(new DateTime(2026, 9, 23, 9, 0, 0), TimeSpan.FromHours(2));
         var ticketBase = Random.Shared.NextInt64(500_000, 900_000);
         await factory.RunJobAsync<IServiceApi>(api => api.UpsertTicketsAsync(
             [
@@ -88,7 +88,7 @@ public class AnalyticsApiTests(CrmWebFactory factory)
 
         // The weekend ticket only spends 75 minutes inside 8×5 support hours (BR-SRV-05).
         var weekend = await admin.GetFromJsonAsync<JsonElement>($"{Service}/sla-report?year=2026&month=9&organizationId={organizationId}");
-        weekend.GetProperty("organizations").EnumerateArray().Single().GetProperty("medianResponseMinutes").GetInt32().ShouldBeGreaterThan(0);
+        weekend.GetProperty("organizations").EnumerateArray().Single().GetProperty("medianResponseMinutes").GetDecimal().ShouldBe(97.5m);
 
         // A technician may read the report; the numbers are not money.
         var technician = factory.ClientAs(CrmRoles.Technician, userKey: "sla-technician");

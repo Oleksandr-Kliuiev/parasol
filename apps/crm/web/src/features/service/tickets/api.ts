@@ -17,13 +17,14 @@ export const ticketKeys = {
 export interface TicketQueueFilters {
   openOnly?: boolean;
   mine?: boolean;
+  organizationId?: string | null;
   search?: string;
 }
 
 /** Tickets across customers (M39.2): open first, newest first, a page at a time with the count of all (DEV-12). */
 export function useTicketQueue(filters: TicketQueueFilters) {
   return usePagedList<Ticket>(ticketKeys.queue(filters), `${BASE}/tickets`,
-    { openOnly: filters.openOnly || undefined, mine: filters.mine || undefined, search: filters.search || undefined }, { limit: 25 });
+    { openOnly: filters.openOnly || undefined, mine: filters.mine || undefined, organizationId: filters.organizationId, search: filters.search || undefined }, { limit: 25 });
 }
 
 /** How fresh each kind of service data is; read with the list it stands beside. */
@@ -36,7 +37,7 @@ export function useServiceReads(enabled = true) {
 
 export function useTicket(id: string | null) {
   return useQuery({
-    queryKey: ticketKeys.one(id ?? ''), enabled: id !== null, staleTime: 0, retry: false,
+    queryKey: ticketKeys.one(id ?? ''), enabled: id !== null, staleTime: 0, gcTime: 0, retry: false, refetchOnWindowFocus: false, refetchOnReconnect: false,
     queryFn: async ({ signal }) => (await api.get<TicketDetail>(`${BASE}/tickets/${id}`, signal)).data,
   });
 }

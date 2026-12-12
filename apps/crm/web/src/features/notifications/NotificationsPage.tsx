@@ -1,3 +1,5 @@
+import { useUnsavedChanges } from '../../shared/forms/useUnsavedChanges';
+import { UnsavedChangesDialog } from '../../shared/forms/UnsavedChangesDialog';
 import { useId, useState } from 'react';
 import { useNavigate } from 'react-router';
 import {
@@ -209,9 +211,10 @@ function PreferencesPanel() {
   const kindsLabel = useId();
   const { t } = useTranslation();
   const notify = useNotify();
-  const { data, isPending } = useNotificationPreferences();
+  const { data, isPending, error, refetch } = useNotificationPreferences();
   const save = useSaveNotificationPreferences();
   const [draft, setDraft] = useState<{ emailEnabled: boolean; digestHour: number; mutedKinds: NotificationKind[] } | null>(null);
+  const { blocker } = useUnsavedChanges(draft !== null);
   const current = draft ?? (data ? { emailEnabled: data.emailEnabled, digestHour: data.digestHour, mutedKinds: data.mutedKinds } : null);
 
   const submit = async () => {
@@ -227,7 +230,9 @@ function PreferencesPanel() {
 
   return (
     <Panel title={t('notifications.preferences')} icon={<Mail16Regular />}>
-      {isPending || !current ? (
+      <UnsavedChangesDialog blocker={blocker} />
+      {error && <ErrorState error={error} onRetry={() => void refetch()} />}
+      {!current && error ? null : isPending || !current ? (
         <Spinner label={t('common.loading')} />
       ) : (
         <div className={styles.preferences}>

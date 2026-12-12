@@ -1,10 +1,12 @@
 import { useRef, useState } from 'react';
-import { Badge, Button, DrawerBody, DrawerHeader, DrawerHeaderTitle, Link, OverlayDrawer, Spinner, Text, makeStyles } from '@fluentui/react-components';
+import { Button, DrawerBody, DrawerHeader, DrawerHeaderTitle, Link, OverlayDrawer, Spinner, Text, makeStyles } from '@fluentui/react-components';
 import { Dismiss24Regular, Open16Regular } from '@fluentui/react-icons';
 import { useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import { ApiError } from '../../../api/client';
-import { Permissions, useCan } from '../../../auth/CurrentUserContext';
+import { useUnsavedChanges } from '../../../shared/forms/useUnsavedChanges';
+import { UnsavedChangesDialog } from '../../../shared/forms/UnsavedChangesDialog';
+import { Permissions, useCan, useCurrentUser } from '../../../auth/CurrentUserContext';
 import { AppLink } from '../../../shared/components/AppLink';
 import { ErrorState } from '../../../shared/components/ErrorState';
 import { DetailList } from '../../../shared/components/Panel';
@@ -17,8 +19,12 @@ import { sourceName } from '../alerts/alertText';
 import { ServiceReadLine } from '../ServiceReadLine';
 import type { TicketDetail } from '../types';
 import { useTicket } from './api';
+import { TicketPriority, TicketStatus } from './TicketLabels';
+import { TimeNavigation } from '../../time/timeNavigation';
+import { NARROW_SCREEN, useMediaQuery } from '../../../shared/utils/useMediaQuery';
+import { TicketTimeButton } from './TicketTimeButton';
 import { TicketActionsBar } from './TicketActionsBar';
-import { TicketConversation } from './TicketConversation';
+import { TicketConversation, type Drafts } from './TicketConversation';
 import type { TicketActionAsk } from './ticketActions';
 
 const useStyles = makeStyles({
@@ -38,28 +44,45 @@ const useStyles = makeStyles({
  * conversation with its answer box, and the actions already asked for this ticket. The address holds the ticket (`?ticket=`).
  */
 export function TicketPanel({ ticketId, onClose }: { ticketId: string | null; onClose: () => void }) {
+  const user = useCurrentUser();
+  return ticketId ? <OpenTicket key={JSON.stringify([user.id, user.permissions, ticketId])} ticketId={ticketId} onClose={onClose} /> : null;
+}
+
+function OpenTicket({ ticketId, onClose }: { ticketId: string; onClose: () => void }) {
   const { t } = useTranslation(); const styles = useStyles();
+  const drawer = useRef<HTMLDivElement>(null);
+  const [drafts, setDrafts] = useState<Drafts>({ reply: '', note: '' });
+  const [timeDraft, setTimeDraft] = useState<boolean | null>(null);
+  const { blocker } = useUnsavedChanges(Boolean(timeDraft || drafts.reply.trim() || drafts.note.trim()));
   const read = useTicket(ticketId);
-  const ticket = ticketId !== null && !read.isFetching ? read.data : undefined;
+  const ticket = read.isSuccess ? read.data : undefined;
   const missing = read.error instanceof ApiError && read.error.status === 404;
   const title = ticket ? `#${ticket.externalId} ${ticket.title}` : t('tickets.panel.title');
-  return <OverlayDrawer className={styles.drawer} position="end" open={ticketId !== null} onOpenChange={(_, d) => { if (!d.open) onClose(); }} aria-label={title}>
+  return <OverlayDrawer ref={drawer} className={styles.drawer} position="end" open onOpenChange={(_, d) => { if (!d.open) onClose(); }} aria-label={title}>
     <DrawerHeader>
       <DrawerHeaderTitle action={<Button appearance="subtle" icon={<Dismiss24Regular />} aria-label={t('common.close')} onClick={onClose} />}>{title}</DrawerHeaderTitle>
     </DrawerHeader>
     <DrawerBody className={styles.body}>
-      {read.isFetching && !read.data && <Spinner size="small" label={t('tickets.panel.loading')} />}
+      {read.isFetching && <Spinner size="small" label={t('tickets.panel.loading')} />}
       {!read.isFetching && read.isError && (missing
         ? <Text block role="status">{t('tickets.panel.notFound')}</Text>
         : <ErrorState error={read.error} onRetry={() => void read.refetch()} />)}
-      {(ticket ?? read.data) && <TicketBody ticket={(ticket ?? read.data)!} onClose={onClose} />}
+      {ticket && <div className={styles.body} inert={read.isFetching} hidden={read.isFetching}>
+        <TimeNavigation.Provider value={{ blocker, setTimeDraft }}>
+          <TicketBody ticket={ticket} drafts={drafts} update={(mode, text) => setDrafts(old => ({ ...old, [mode]: text }))} />
+        </TimeNavigation.Provider>
+      </div>}
+      {timeDraft === null && <UnsavedChangesDialog blocker={blocker} parentDialog={drawer} />}
     </DrawerBody>
   </OverlayDrawer>;
 }
 
-function TicketBody({ ticket, onClose }: { ticket: TicketDetail; onClose: () => void }) {
+function TicketBody({ ticket, drafts, update }: {
+  ticket: TicketDetail; drafts: Drafts; update: (mode: keyof Drafts, text: string) => void;
+}) {
   const { t } = useTranslation(); const styles = useStyles(); const client = useQueryClient();
   const canWrite = useCan(Permissions.serviceWrite);
+  const compact = useMediaQuery(NARROW_SCREEN);
   const [ask, setAsk] = useState<TicketActionAsk | null>(null);
   const bar = useRef<HTMLDivElement>(null); const asking = useRef(false);
   const link = ticket.url ? safeHttpUrl(ticket.url) : undefined;
@@ -79,14 +102,14 @@ function TicketBody({ ticket, onClose }: { ticket: TicketDetail; onClose: () => 
     if (action.status === 'Succeeded' || action.status === 'Skipped') {
       void client.invalidateQueries({ queryKey: ['tickets'] });
       void client.invalidateQueries({ queryKey: ['service', 'tickets'] });
+      void client.invalidateQueries({ queryKey: ['service', 'summary', ticket.organizationId] });
     }
   };
 
-  return <>
-    <DetailList className={styles.facts} items={[
-      { label: t('tickets.fields.status'), value: <Badge appearance="tint" color={ticket.isOpen ? 'informative' : 'subtle'}>{t(`tickets.statuses.${ticket.status}`, { defaultValue: ticket.status })}</Badge> },
-      ...(ticket.priority ? [{ label: t('tickets.fields.priority'), value: t(`tickets.priorities.${ticket.priority}`, { defaultValue: ticket.priority }) }] : []),
-      { label: t('tickets.fields.customer'), value: <AppLink to={`/organizations/${ticket.organizationId}?tab=drift`} onClick={onClose}>
+  const facts = <DetailList className={styles.facts} items={[
+      { label: t('tickets.fields.status'), value: <TicketStatus ticket={ticket} /> },
+      ...(ticket.priority ? [{ label: t('tickets.fields.priority'), value: <TicketPriority priority={ticket.priority} /> }] : []),
+      { label: t('tickets.fields.customer'), value: <AppLink to={`/organizations/${ticket.organizationId}?tab=drift`}>
         {ticket.organizationName ?? t('tickets.fields.unknownCustomer')}</AppLink> },
       ...(ticket.contactName || ticket.endUserEmail ? [{ label: t('tickets.fields.contact'), value: [ticket.contactName, ticket.endUserEmail].filter(Boolean).join(' · ') }] : []),
       { label: t('tickets.fields.technician'), value: ticket.technicianName ?? t('tickets.fields.noTechnician') },
@@ -99,16 +122,20 @@ function TicketBody({ ticket, onClose }: { ticket: TicketDetail; onClose: () => 
         {/* The conversation below says when this ticket's messages were read: the fact is said once. */}
         <ServiceReadLine reads={[ticket.ticketsRead]} />
       </span> },
-    ]} />
-    {canWrite && <TicketActionsBar ticket={ticket} onAsk={openAsk} groupRef={bar} />}
-    <TicketConversation ticket={ticket} canWrite={canWrite} onAsk={openAsk} />
+    ]} />;
+  return <>
+    <TicketConversation ticket={ticket} canWrite={canWrite} onAsk={openAsk} drafts={drafts} update={update}>
+      {compact ? <details><summary>{ticket.organizationName} · {t('portal.ticketDetails')}</summary>{facts}</details> : facts}
+      {canWrite && <TicketActionsBar ticket={ticket} onAsk={openAsk} groupRef={bar} />}
+      <TicketTimeButton ticket={ticket} />
+    </TicketConversation>
     <section className={styles.section} aria-labelledby={`ticket-actions-${ticket.id}`}>
       <h3 id={`ticket-actions-${ticket.id}`} className={styles.heading}>{t('tickets.panel.actions')}</h3>
       <div className={styles.log}>
         <ActionList filters={{ targetType: 'ticket', targetId: String(ticket.externalId) }} showTarget={false} limit={5} empty={t('tickets.panel.noActions')} />
       </div>
     </section>
-    <ActionDialog request={ask?.request ?? null} title={ask?.title ?? ''} confirm={ask?.confirm ?? ''} details={ask?.details}
+    <ActionDialog request={ask?.request ?? null} title={ask?.title ?? ''} confirm={ask?.confirm ?? ''} details={ask?.details} receipt={ask?.receipt}
       onClose={closeAsk} onAccepted={ask?.onAccepted} onFinished={finished} />
   </>;
 }

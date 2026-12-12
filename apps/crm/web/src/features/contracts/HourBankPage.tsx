@@ -3,7 +3,6 @@ import { useParams } from 'react-router';
 import {
   Badge,
   Button,
-  DialogSurface,
   Menu,
   MenuItem,
   MenuList,
@@ -19,7 +18,7 @@ import {
   makeStyles,
   useRestoreFocusTarget,
 } from '@fluentui/react-components';
-import { Dialog } from '../../shared/components/Dialog';
+import { DraftDialog } from '../../shared/forms/DraftDialog';
 import { Add20Regular, CalendarLtr16Regular, History16Regular, History24Regular, HourglassHalf16Regular, LockClosed20Regular, MoreHorizontal20Regular } from '@fluentui/react-icons';
 import { h } from '../../app/hearth';
 import { useTranslation } from 'react-i18next';
@@ -187,9 +186,7 @@ export function HourBankPage() {
           </ScrollTable>
         )}
       </Panel>
-      <Dialog open={adding} onOpenChange={(_, d) => !d.open && setAdding(false)}>
-        <DialogSurface><HourBankEntryForm bankId={bank.id} onClose={() => setAdding(false)} /></DialogSurface>
-      </Dialog>
+      <DraftDialog open={adding} onDismiss={() => setAdding(false)}><HourBankEntryForm bankId={bank.id} onClose={() => setAdding(false)} /></DraftDialog>
       <ConfirmDialog open={closing} title={t('contracts.hourBanks.closeTitle', { name: bank.name })} confirm={t('contracts.hourBanks.closeConfirm')}
         busy={actions.close.isPending} error={actions.close.error ? errorMessage(actions.close.error, t) : null}
         onConfirm={() => void close()} onCancel={() => { setClosing(false); actions.close.reset(); }}>

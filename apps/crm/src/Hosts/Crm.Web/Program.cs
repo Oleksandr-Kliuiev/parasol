@@ -23,6 +23,7 @@ using Crm.Integrations.Core.Actions;
 using Crm.Integrations.MicrosoftGraph;
 using Crm.Integrations.PartnerCenter;
 using Crm.Integrations.PowerOffice;
+using Crm.Integrations.PowerOffice.Time;
 using Crm.Integrations.Atera;
 using Crm.SharedKernel.Application;
 using Crm.Authorization;
@@ -224,7 +225,7 @@ if (HostSecurity.AllowedHostsProblem(builder.Configuration["AllowedHosts"], buil
 
 static bool IsSignInPath(PathString path) =>
     path.StartsWithSegments("/bff/login") || path.StartsWithSegments("/bff/dev-login") || path.StartsWithSegments("/bff/signout-entra") ||
-    path.StartsWithSegments("/signin-oidc") || path.StartsWithSegments("/signout-oidc") || path.StartsWithSegments("/signout-callback-oidc");
+    path.StartsWithSegments("/signin-poweroffice") || path.StartsWithSegments("/signin-oidc") || path.StartsWithSegments("/signout-oidc") || path.StartsWithSegments("/signout-callback-oidc");
 
 var app = builder.Build();
 
@@ -298,6 +299,7 @@ app.MapIntegrationRunEndpoints();
 app.MapIntegrationMappingEndpoints();
 app.MapVendorActionEndpoints();
 app.MapAteraEndpoints();
+app.MapPowerOfficeTime();
 Crm.Integrations.Core.Readiness.ConnectionStatusEndpoints.MapConnectionStatus(app);
 app.MapJobEndpoints();
 app.MapOutboxEndpoints();

@@ -1,3 +1,4 @@
+import { DraftDialog } from '../../shared/forms/DraftDialog';
 import { useState } from 'react';
 import {
   Button,
@@ -5,7 +6,6 @@ import {
   DialogActions,
   DialogBody,
   DialogContent,
-  DialogSurface,
   DialogTitle,
   Field,
   Input,
@@ -13,7 +13,6 @@ import {
   MessageBarBody,
   makeStyles,
 } from '@fluentui/react-components';
-import { Dialog } from '../../shared/components/Dialog';
 import { useTranslation } from 'react-i18next';
 import { ApiError } from '../../api/client';
 import type { ContactRole, OrganizationContactItem } from '../../api/types';
@@ -32,10 +31,10 @@ const emptyPerson = { firstName: '', lastName: '', email: '', phone: '', mobileP
 
 export function AddContactDialog({ organizationId, open, onClose }: { organizationId: string; open: boolean; onClose: () => void }) {
   return (
-    <Dialog open={open} onOpenChange={(_, d) => !d.open && onClose()}>
+    <DraftDialog open={open} onDismiss={onClose}>
       {/* The form mounts with the surface, once per opening, so every dialog starts empty; it stays while the dialog leaves. */}
-      <DialogSurface><AddContactForm organizationId={organizationId} onClose={onClose} /></DialogSurface>
-    </Dialog>
+      <AddContactForm organizationId={organizationId} onClose={onClose} />
+    </DraftDialog>
   );
 }
 
@@ -121,7 +120,7 @@ function AddContactForm({ organizationId, onClose }: { organizationId: string; o
               </div>
             </DialogContent>
             <DialogActions>
-              <Button onClick={onClose}>{t('common.cancel')}</Button>
+              <Button data-dismiss-draft="" onClick={onClose}>{t('common.cancel')}</Button>
               <Button appearance="primary" type="submit" disabled={create.isPending}>
                 {create.isPending ? t('common.saving') : t('contacts.add')}
               </Button>
@@ -144,8 +143,7 @@ export function EditAffiliationDialog({
 }) {
   if (!contact) return null;
   return (
-    <Dialog open onOpenChange={(_, d) => !d.open && onClose()}>
-      <DialogSurface>
+    <DraftDialog open onDismiss={() => onClose()}>
         <EditAffiliationForm
           key={contact.contactId}
           organizationId={organizationId}
@@ -153,8 +151,7 @@ export function EditAffiliationDialog({
           contact={contact}
           onClose={onClose}
         />
-      </DialogSurface>
-    </Dialog>
+      </DraftDialog>
   );
 }
 
@@ -215,7 +212,7 @@ function EditAffiliationForm({
           </div>
         </DialogContent>
         <DialogActions>
-          <Button onClick={onClose}>{t('common.cancel')}</Button>
+          <Button data-dismiss-draft="" onClick={onClose}>{t('common.cancel')}</Button>
           <Button appearance="primary" type="submit" disabled={update.isPending}>
             {update.isPending ? t('common.saving') : t('common.save')}
           </Button>

@@ -23,14 +23,25 @@ import { formatMoney, formatNumber, parseDecimal } from '../../shared/utils/form
 import { useRecordStyles } from '../organizations/recordStyles';
 import { useCatalogStyles } from '../catalog/styles';
 import { ProductPicker } from '../catalog/ProductPicker';
-import { emptyLine, lineAmount, type LineDraft, pricedOnSave } from './lineDraft';
+import { emptyLine, lineAmount, lineIssue, type LineDraft, pricedOnSave } from './lineDraft';
 import { recurrences, type QuoteLine, type QuoteLineRecurrence } from './types';
 import { ScrollTable } from '../../shared/components/ScrollTable';
 import { h } from '../../app/hearth';
 
 const useStyles = makeStyles({
   // The editor's columns get fixed widths so a field never spills into its neighbour (Fluent tables lay out fixed).
-  editor: { minWidth: '1040px' },
+  editor: { minWidth: '1040px', '@media (max-width: 900px)': {
+    minWidth: '0 !important', display: 'block',
+    '& thead': { display: 'none' },
+    '& tbody': { display: 'grid', gap: '12px', padding: '8px' },
+    '& tbody tr': { display: 'grid', gridTemplateColumns: 'repeat(2,minmax(0,1fr))', gap: '8px', height: 'auto', paddingBottom: '8px' },
+    '& tbody tr td': { display: 'block', padding: 0, height: 'auto', textAlign: 'start', minWidth: 0 },
+    '& td:first-child, & td:nth-child(2)': { gridColumn: '1 / -1' },
+    '& td[data-label]::before': { content: 'attr(data-label)', display: 'block', color: h.muted, fontSize: '12px' },
+    '& .fui-Input, & .fui-Dropdown': { width: '100%', minWidth: 0 },
+    '& input': { minWidth: 0 },
+  } },
+  issue: { color: 'var(--colorPaletteRedForeground1)', fontSize: '13px', whiteSpace: 'normal' },
   narrow: { width: '80px', maxWidth: '100%' },
   price: { width: '120px', maxWidth: '100%' },
   name: { display: 'flex', flexDirection: 'column', gap: '6px', minWidth: 0, '& .fui-Combobox': { minWidth: 0, width: '100%' } },
@@ -71,7 +82,7 @@ export function QuoteLinesEditor({ lines, onChange, discountLimitPct, canSeeMone
       }
     >
       <ScrollTable className={record.flatTable}>
-        <Table className={mergeClasses(catalog.table, styles.editor)} aria-label={t('quotes.lines')}>
+        <Table data-quote-lines="" className={mergeClasses(catalog.table, styles.editor)} aria-label={t('quotes.lines')}>
           <TableHeader>
             <TableRow>
               {/* Content widths: every cell adds 12 px of padding on each side; the description takes the rest. */}
@@ -86,11 +97,15 @@ export function QuoteLinesEditor({ lines, onChange, discountLimitPct, canSeeMone
           </TableHeader>
           <TableBody>
             {lines.map((line) => {
+              const issue = lineIssue(line);
+              const errorId = 'issue-' + line.key;
+              const validation = (field: string) => issue === field ? { 'aria-invalid': true, 'aria-describedby': errorId } : {};
               const discount = parseDecimal(line.discountPct) ?? 0;
               return (
                 <TableRow key={line.key}>
                   <TableCell>
                     <div className={styles.name}>
+                      {issue && <span id={errorId} className={styles.issue}>{t('portal.' + issue)}</span>}
                       <ProductPicker
                         value={line.product}
                         onChange={(product) =>
@@ -105,7 +120,7 @@ export function QuoteLinesEditor({ lines, onChange, discountLimitPct, canSeeMone
                         }
                       />
                       <Input
-                        aria-label={t('quotes.fields.lineName')}
+                        {...validation('lineName')} aria-label={t('quotes.fields.lineName')}
                         placeholder={t('quotes.fields.lineName')}
                         value={line.name}
                         onChange={(_, d) => update(line.key, { name: d.value })}
@@ -119,7 +134,7 @@ export function QuoteLinesEditor({ lines, onChange, discountLimitPct, canSeeMone
                       />
                     </div>
                   </TableCell>
-                  <TableCell>
+                  <TableCell data-label={t('quotes.fields.recurrence')}>
                     <Dropdown
                       className={styles.fill}
                       aria-label={t('quotes.fields.recurrence')}
@@ -134,19 +149,19 @@ export function QuoteLinesEditor({ lines, onChange, discountLimitPct, canSeeMone
                       ))}
                     </Dropdown>
                   </TableCell>
-                  <TableCell className={catalog.number}>
+                  <TableCell data-label={t('quotes.fields.quantity')} className={catalog.number}>
                     <Input
                       className={styles.narrow}
-                      aria-label={t('quotes.fields.quantity')}
+                      {...validation('quantity')} inputMode="decimal" aria-label={t('quotes.fields.quantity')}
                       value={line.quantity}
                       onChange={(_, d) => update(line.key, { quantity: d.value })}
                     />
                   </TableCell>
                   {canSeeMoney && (
-                    <TableCell className={catalog.number}>
+                    <TableCell data-label={t('quotes.fields.unitPrice')} className={catalog.number}>
                       <Input
                         className={styles.price}
-                        aria-label={t('quotes.fields.unitPrice')}
+                        {...validation('unitPrice')} inputMode="decimal" aria-label={t('quotes.fields.unitPrice')}
                         placeholder={line.productId ? t('quotes.priceFromCatalog') : ''}
                         value={line.unitPrice}
                         onChange={(_, d) => update(line.key, { unitPrice: d.value })}
@@ -154,10 +169,10 @@ export function QuoteLinesEditor({ lines, onChange, discountLimitPct, canSeeMone
                     </TableCell>
                   )}
                   {canSeeMoney && (
-                    <TableCell className={catalog.number}>
+                    <TableCell data-label={t('quotes.fields.discount')} className={catalog.number}>
                       <Input
                         className={styles.narrow}
-                        aria-label={t('quotes.fields.discount')}
+                        {...validation('discount')} inputMode="decimal" aria-label={t('quotes.fields.discount')}
                         value={line.discountPct}
                         onChange={(_, d) => update(line.key, { discountPct: d.value })}
                       />
@@ -165,7 +180,7 @@ export function QuoteLinesEditor({ lines, onChange, discountLimitPct, canSeeMone
                     </TableCell>
                   )}
                   {/* Not "NOK 0.00" for a line whose price the price list gives on saving: it says so. */}
-                  {canSeeMoney && <TableCell className={catalog.number}>{pricedOnSave(line)
+                  {canSeeMoney && <TableCell data-label={t('quotes.fields.amount')} className={catalog.number}>{issue ? "—" : pricedOnSave(line)
                     ? <span className={catalog.muted}>{t('quotes.pricedOnSave')}</span> : formatMoney(lineAmount(line))}</TableCell>}
                   <TableCell>
                     <Button
@@ -199,7 +214,7 @@ export function QuoteLinesTable({ lines, canSeeMoney }: { lines: QuoteLine[]; ca
       {lines.length === 0 ? (
         <EmptyState icon={<TextBulletListLtr24Regular />} message={t('quotes.noLines')} />
       ) : (
-        <ScrollTable className={record.flatTable}>
+        <ScrollTable mobileCards className={record.flatTable}>
           <Table className={catalog.table} style={{ minWidth: 770 }} aria-label={t('quotes.lines')}>
             <TableHeader>
               <TableRow>

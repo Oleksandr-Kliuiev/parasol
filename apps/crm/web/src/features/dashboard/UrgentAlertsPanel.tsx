@@ -19,6 +19,7 @@ const useStyles = makeStyles({
   pad: { paddingLeft: '20px', paddingRight: '20px', paddingBottom: '16px', '@media (max-width: 600px)': { paddingLeft: '16px', paddingRight: '16px' } },
   caption: { display: 'block', color: h.muted, fontSize: '12.5px', lineHeight: '18px' },
   foot: { paddingTop: '12px', paddingBottom: '16px', borderTop: `1px solid ${h.line}` },
+  titleLink: { display: 'inline-flex', alignItems: 'center', minHeight: '28px', minWidth: '24px', maxWidth: '100%' },
   context: { position: 'absolute', width: '1px', height: '1px', overflow: 'hidden', clipPath: 'inset(50%)', whiteSpace: 'nowrap' },
 });
 
@@ -87,7 +88,7 @@ function AlertRow({ alert }: { alert: UrgentAlerts['items'][number] }) {
     <RecordRow
       icon={<Alert16Regular />}
       tone={critical ? 'ember' : 'saffron'}
-      title={<AppLink to={`/alerts?alert=${encodeURIComponent(alert.id)}`}>
+      title={<AppLink className={styles.titleLink} to={`/alerts?alert=${encodeURIComponent(alert.id)}`}>
         {alert.title}
         {/* Alerts of the same kind share a title; the customer tells the links apart for a screen reader. */}
         {alert.organizationName && <span className={styles.context}>{` · ${alert.organizationName}`}</span>}

@@ -13,13 +13,11 @@ const rows: PagedResult<OrganizationListItem> = {
   nextCursor: null,
 };
 
-// Count reads ask for one row of a status; they answer with that status's total.
-const totals: Record<string, number> = { Customer: 12, Prospect: 3 };
+const totals: Record<string, number> = { Customer: 12, Prospect: 3, Lead: 0, Former: 0, Partner: 0 };
 
 function renderAs(permissions: string[]) {
   vi.stubGlobal('fetch', vi.fn().mockImplementation((url: string) => {
-    const params = new URL(url, 'http://localhost').searchParams;
-    const body = params.get('limit') === '1' ? { items: [], nextCursor: null, totalCount: totals[params.get('status') ?? ''] ?? 0 } : rows;
+    const body = url.includes('/organizations/counts') ? totals : rows;
     return Promise.resolve(new Response(JSON.stringify(body), { status: 200 }));
   }));
   renderRoutes([{ path: '/organizations', element: <OrganizationsPage /> }], '/organizations', testUser(permissions));
@@ -48,6 +46,9 @@ describe('OrganizationsPage', () => {
     expect(await within(filters).findByRole('button', { name: 'All, 15' })).toHaveAttribute('aria-pressed', 'true');
     expect(within(filters).getByRole('button', { name: 'Customer, 12' })).toBeInTheDocument();
     expect(within(filters).getByRole('button', { name: 'Partner, 0' })).toBeInTheDocument();
+    const reads = vi.mocked(fetch).mock.calls.map(([url]) => String(url)).filter(url => url.includes('/customers/organizations'));
+    expect(reads.filter(url => url.includes('/counts'))).toHaveLength(1);
+    expect(reads.filter(url => url.includes('limit=1'))).toHaveLength(0);
   });
 
   it('hides the create button without customers.write', async () => {
@@ -78,7 +79,7 @@ describe('whom to attend to (UX 2026, В6)', () => {
         return new Response(JSON.stringify({ asOf, items: ids.map(factsOf) }));
       }
       if (parsed.pathname.endsWith('/organizations/attention')) return new Response(JSON.stringify(attention));
-      const body = parsed.searchParams.get('limit') === '1' ? { items: [], nextCursor: null, totalCount: 1 } : rows;
+      const body = parsed.pathname.endsWith('/counts') ? totals : rows;
       return new Response(JSON.stringify(body));
     });
     vi.stubGlobal('fetch', fetch);
@@ -127,4 +128,27 @@ describe('whom to attend to (UX 2026, В6)', () => {
     expect(screen.queryByRole('region', { name: /^Needs attention/ })).not.toBeInTheDocument();
     expect(fetch.mock.calls.some(([url]) => String(url).includes('/facts') || String(url).includes('/attention'))).toBe(false);
   });
+});
+
+it('scopes status totals, the list and the workbook to the same employee and search', async () => {
+  const calls: URL[] = [];
+  vi.stubGlobal('fetch', vi.fn(async (u: string) => {
+    const url = new URL(u, 'https://test.invalid');
+    calls.push(url);
+    if (url.pathname.endsWith('/export')) return new Response('{}', { status: 429 });
+    if (url.pathname.endsWith('/counts')) return new Response(JSON.stringify(totals));
+    return new Response(JSON.stringify({ ...rows, items: rows.items.slice(0, 1), totalCount: 1 }));
+  }));
+  renderRoutes([{ path: '/organizations', element: <OrganizationsPage /> }],
+    '/organizations?mine=1&status=Customer&search=Fjord', testUser(['customers.read']));
+  await screen.findByRole('link', { name: 'Fjord IT AS' });
+  await userEvent.click(screen.getByRole('button', { name: 'Export to Excel' }));
+  expect(calls.filter(u => u.pathname.endsWith('/export'))).toHaveLength(1);
+  expect(calls.filter(u => u.pathname.endsWith('/counts'))).toHaveLength(1);
+  expect(calls.filter(u => u.searchParams.get('limit') === '1')).toHaveLength(0);
+  for (const url of calls.filter(u => u.pathname.endsWith('/organizations') || u.pathname.endsWith('/counts') || u.pathname.endsWith('/export'))) {
+    expect(url.searchParams.get('accountManagerId')).toBe('u1');
+    expect(url.searchParams.get('search')).toBe('Fjord');
+    if (!url.pathname.endsWith('/counts')) expect(url.searchParams.get('status')).toBe('Customer');
+  }
 });

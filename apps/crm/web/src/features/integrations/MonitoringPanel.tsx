@@ -1,3 +1,4 @@
+import { JumpBack } from '../../shared/components/JumpLinks';
 import { useId, useState } from 'react';
 import {
   Button,
@@ -127,7 +128,7 @@ function AccountMonitoringPanel() {
           <Text>{t('monitoring.description')}</Text>
           {monitoring.data && <Text className={styles.muted}>{t('monitoring.checkedAt', { at: formatDateTime(monitoring.data.checkedAt) })}</Text>}
         </div>
-        {monitoring.error ? <ErrorState error={monitoring.error} onRetry={() => void monitoring.refetch()} /> : monitoring.isPending ? <Spinner label={t('common.loading')} /> : <>
+        {!monitoring.error && !monitoring.isPending &&
           <ScrollRegion className={table.inset} label={t('monitoring.sources')}>
             <Table size="small" className={mergeClasses(table.min800, table.roomy)} aria-label={t('monitoring.sources')}>
               <TableHeader><TableRow>
@@ -141,7 +142,11 @@ function AccountMonitoringPanel() {
                 <TableCell><span className={table.nowrap}>{formatDateTime(s.lastRunAt)}</span><Text block className={styles.muted}>{s.lastRunStatus ? t(`integrations.status.${s.lastRunStatus}`, { defaultValue: s.lastRunStatus }) : '—'}</Text></TableCell>
               </TableRow>)}</TableBody>
             </Table>
-          </ScrollRegion>
+          </ScrollRegion>}
+        <div tabIndex={-1} id="exceptions" style={{ scrollMarginBlockStart: 88 }}>
+          <JumpBack id="exceptions" />
+        </div>
+        {monitoring.error ? <ErrorState error={monitoring.error} onRetry={() => void monitoring.refetch()} /> : monitoring.isPending ? <Spinner label={t('common.loading')} /> : <>
           <Toolbar label={t('monitoring.filtersLabel')} className={styles.filters}
             end={<Button onClick={() => { setFilters(emptyFilters); setSavedName(''); }}>{t('monitoring.reset')}</Button>}>
             <FilterField label={t('monitoring.columns.category')}><Select value={filters.category} onChange={(_, d) => changeFilter('category', d.value)}>
@@ -172,7 +177,7 @@ function AccountMonitoringPanel() {
           {storageFailed && <MessageBar intent="error"><MessageBarBody>{t('monitoring.storageFailed')}</MessageBarBody></MessageBar>}
           <Text className={styles.count}>{t('monitoring.shown', { shown: shown.length, total, count: total })}</Text>
           {recoveredTotal > recoveredShown && <Text className={styles.muted}>{t('monitoring.recoveredLimit', { shown: recoveredShown, total: recoveredTotal })}</Text>}
-          {shown.length === 0 ? <EmptyState message={t('monitoring.empty')} icon={<Gauge24Regular />} /> : <ScrollTable className={table.inset}>
+          {shown.length === 0 ? <EmptyState message={t('monitoring.empty')} icon={<Gauge24Regular />} /> : <ScrollTable mobileCards className={table.inset}>
             <Table size="small" className={mergeClasses(table.min880, table.roomy)} aria-label={t('monitoring.exceptions')}>
               <TableHeader><TableRow>{['source', 'category', 'impact', 'owner', 'status', 'comment'].map((c) => <TableHeaderCell key={c}>{t(`monitoring.columns.${c}`)}</TableHeaderCell>)}<TableHeaderCell className={table.actionCol} aria-label={t('monitoring.edit')} /></TableRow></TableHeader>
               <TableBody>{shown.map((e) => <TableRow key={e.key}>

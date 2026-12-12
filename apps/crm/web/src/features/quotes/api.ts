@@ -74,11 +74,20 @@ export function useQuoteActions(id?: string) {
     create: useMutation({ mutationFn: (request: QuoteRequest) => api.post<Quote>(`${BASE}/quotes`, request), onSuccess: refresh }),
     update: useMutation({
       mutationFn: ({ request, etag }: { request: QuoteRequest; etag: string }) => api.put<Quote>(`${BASE}/quotes/${id}`, request, etag),
+      onSuccess: async ({ data }) => {
+        client.setQueryData(quoteKeys.one(data.id), data);
+        await refresh();
+      },
+    }),
+    submit: useMutation({
+      mutationFn: (etag: string) => api.post<Quote>(BASE + '/quotes/' + id + '/submit', undefined, etag),
       onSuccess: refresh,
     }),
-    submit: useMutation(act('submit')),
     withdraw: useMutation(act('withdraw')),
-    approve: useMutation(act('approve')),
+    approve: useMutation({
+      mutationFn: (etag: string) => api.post<Quote>(BASE + '/quotes/' + id + '/approve', undefined, etag),
+      onSuccess: refresh,
+    }),
     reject: useMutation({
       mutationFn: (reason: string) => api.post<Quote>(`${BASE}/quotes/${id}/reject`, { reason }),
       onSuccess: refresh,
