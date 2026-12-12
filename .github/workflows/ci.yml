@@ -104,7 +104,8 @@ jobs:
       matrix:
         shard: [1, 2, 3]
     timeout-minutes: 45
-    needs: [crm-backend, crm-frontend]
+    # The browser runners build their own hosts. Required checks still waits for all five jobs.
+    needs: [history]
     services:
       sql:
         image: mcr.microsoft.com/mssql/server:2022-latest
