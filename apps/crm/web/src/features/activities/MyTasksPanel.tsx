@@ -107,8 +107,19 @@ function PersonalTasks({ employeeId, permissionsKey, canWrite, onSummary }: Summ
   const [params, setParams] = useSearchParams(); const location = useLocation(); const navigate = useNavigate();
   const peek = usePersonalTaskLink(params, employeeId, permissionsKey, { items: data, checking, revision: tasks.revision });
   const peeked = peek.activity;
-  const openPeek = (id: string) => {
-    const next = new URLSearchParams(params); next.set('task', id); setParams(next, { state: { taskPeek: true } });
+  const opener = useRef<HTMLElement | null>(null);
+  const searchField = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    if (peek.open || !opener.current) return;
+    const trigger = opener.current;
+    opener.current = null;
+    if (document.activeElement === document.body)
+      (trigger.isConnected ? trigger : searchField.current)?.focus({ preventScroll: true });
+  }, [peek.open]);
+  const openPeek = (id: string, trigger: HTMLElement) => {
+    opener.current = trigger;
+    const next = new URLSearchParams(params); next.set('task', id);
+    setParams(next, { state: { taskPeek: true }, preventScrollReset: true });
   };
   const closePeek = () => {
     if ((location.state as { taskPeek?: boolean } | null)?.taskPeek) { void navigate(-1); return; }
@@ -152,7 +163,7 @@ function PersonalTasks({ employeeId, permissionsKey, canWrite, onSummary }: Summ
         aria-label={t('myDay.refreshMyTasks')} disabled={checking || invalid} disabledFocusable={checking || invalid}
         onClick={refreshTasks}>{t('common.refresh')}</Button>
     </>}>
-      <SearchBox className={styles.search} value={input} onChange={(_, value) => setInput(value.value)}
+      <SearchBox ref={searchField} className={styles.search} value={input} onChange={(_, value) => setInput(value.value)}
         placeholder={t('myDay.taskSearch')} aria-label={t('myDay.taskSearch')} dismiss={{ 'aria-label': t('myDay.clearTaskSearch') }}
         aria-invalid={invalid} aria-describedby={invalid ? hint : undefined}
         onKeyDown={event => { if (event.key === 'Escape' && input) { event.stopPropagation(); setInput(''); } }} />
@@ -187,7 +198,7 @@ function PersonalTasks({ employeeId, permissionsKey, canWrite, onSummary }: Summ
             <span className={styles.actions}>
               {actionsOf(activity)}
               <Button size="small" appearance="subtle" icon={<Info20Regular />} aria-label={t('myDay.taskPeek.openNamed', { subject: activity.subject })}
-                onClick={() => openPeek(activity.id)} />
+                onClick={event => openPeek(activity.id, event.currentTarget)} />
             </span>
           </li>
         ))}

@@ -23,7 +23,9 @@ const useStyles = makeStyles({
 export function MyDaySectionLinks({ alerts, tasks }: { alerts: boolean; tasks: boolean }) {
   const { t } = useTranslation(); const styles = useStyles(); const { search, hash, key } = useLocation();
   const navigate = useNavigate();
-  const value = new URLSearchParams(search).get('section');
+  const params = new URLSearchParams(search);
+  const value = params.get('section');
+  const taskOpen = tasks && params.has('task');
   const section = value === 'alerts' || value === 'tasks' ? value : null;
   const url = search + hash;
   const links = useRef<HTMLElement>(null);
@@ -32,6 +34,9 @@ export function MyDaySectionLinks({ alerts, tasks }: { alerts: boolean; tasks: b
   const previous = useRef<{ section: keyof typeof ids | null; url: string } | null>(null);
   const origin = useRef<string | null>(null);
   useEffect(() => {
+    // The drawer owns focus, including while its record loads. Focusing a section behind the modal
+    // can hide the open drawer from assistive technology. Resume section navigation once it closes.
+    if (taskOpen) return;
     const last = previous.current;
     const target = section ? document.getElementById(ids[section]) : null;
     // Give ScrollRestoration the same target and a unique entry on a fresh load.
@@ -49,7 +54,7 @@ export function MyDaySectionLinks({ alerts, tasks }: { alerts: boolean; tasks: b
     if (!target) return;
     target.focus({ preventScroll: true }); target.scrollIntoView({ block: 'start' });
     return maintainSectionPosition(target);
-  }, [section, url, search, hash, key, navigate]);
+  }, [section, url, search, hash, key, navigate, taskOpen]);
   const to = (name: keyof typeof ids) => {
     const parameters = new URLSearchParams(search); parameters.set('section', name);
     return `?${parameters}#${ids[name]}`;

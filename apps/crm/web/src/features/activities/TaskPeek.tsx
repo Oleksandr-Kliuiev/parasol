@@ -32,10 +32,12 @@ export function TaskPeek({ activity, open, loading, invalid, onRetry, onClose, a
 }) {
   const styles = useStyles();
   const { t } = useTranslation();
+  // Release the modal focus trap immediately on Back. An exiting drawer must not reclaim the search field's focus.
+  if (!open) return null;
   const title = activity?.subject ?? (loading ? t('common.loading') : onRetry ? t('myDay.taskPeek.failed')
     : invalid ? t('myDay.taskPeek.invalid') : t('myDay.taskPeek.gone'));
   return (
-    <OverlayDrawer className={styles.drawer} position="end" open={open} onOpenChange={(_, data) => { if (!data.open) onClose(); }}
+    <OverlayDrawer className={styles.drawer} position="end" open onOpenChange={(_, data) => { if (!data.open) onClose(); }}
       aria-label={title}>
       <DrawerHeader>
         <DrawerHeaderTitle action={<Button appearance="subtle" icon={<Dismiss24Regular />} aria-label={t('common.close')} onClick={onClose} />}>

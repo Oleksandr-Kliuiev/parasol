@@ -32,6 +32,8 @@ test('My tasks searches all pages and reopens an unloaded assignment after reloa
   const drawer = page.getByRole('dialog', { name: target.subject });
   await expect(drawer.getByText(target.body!)).toBeVisible();
   await page.goBack();
+  await expect(drawer).toHaveCount(0);
+  await expect(details).toBeFocused();
   await expect(search).toHaveValue('printer fjord');
   await search.press('Escape'); await expect(search).toBeFocused();
   await expect(panel.getByText('Showing 10 of 11')).toBeVisible();
@@ -44,12 +46,15 @@ test('My tasks searches all pages and reopens an unloaded assignment after reloa
   const address = '/?section=tasks&task=' + target.id;
   await page.goto(address);
   await expect(drawer.getByText(target.body!)).toBeVisible();
+  await expect(drawer.getByRole('button', { name: 'Close', exact: true })).toBeFocused();
   await page.reload(); await expect(drawer.getByText(target.body!)).toBeVisible();
+  await expect(drawer.getByRole('button', { name: 'Close', exact: true })).toBeFocused();
   expect(reads.some(url => url.includes('cursor='))).toBe(false);
   expect(reads).toContain('/api/v1/activities/personal/' + target.id);
   await drawer.getByRole('button', { name: 'Mark as done: Inspect printer' }).click();
   await expect(drawer).toHaveCount(0);
-  await expect(page).toHaveURL(/\?section=tasks$/);
+  await expect(page).toHaveURL(/\?section=tasks#my-day-tasks$/);
+  await expect(page.locator('#my-day-tasks')).toBeFocused();
   await expect(panel.getByText('Showing 10 of 10')).toBeVisible();
   await page.goto(address);
   await expect(page.getByRole('dialog', { name: 'Task not in your open list' })).toBeVisible();
