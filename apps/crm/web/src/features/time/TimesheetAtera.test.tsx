@@ -4,6 +4,7 @@ import userEvent from '@testing-library/user-event';
 import { page, renderRoutes, testUser } from '../../test/renderWithProviders';
 import { todayIso } from '../../shared/utils/format';
 import { TimesheetPage } from './TimesheetPage';
+import { useTimeRecordings } from './timeRecordings';
 import { entry as base } from './timeEntryTestFixture';
 import type { TimeEntry } from './types';
 
@@ -51,6 +52,33 @@ const server = () => vi.fn(async (url: string, init: RequestInit = {}) => {
 
 const itemOf = (description: string) => screen.getByText(description).closest('li')!;
 
+it('keeps a verified group available and retries only a malformed group beyond the 50-entry boundary', async () => {
+  const entries = Array.from({ length: 51 }, (_, index) => ({ ...waiting, id: 'entry-' + index }));
+  const batches: number[] = [];
+  const fetch = server();
+  const original = fetch.getMockImplementation()!;
+  fetch.mockImplementation(async (url, init) => {
+    if (url !== '/api/v1/actions/lookup') return original(url, init);
+    const ids = JSON.parse(String(init?.body)).targetIds as string[];
+    batches.push(ids.length);
+    if (ids.length === 1 && batches.filter(n => n === 1).length === 1) return json({ items: [{ targetId: 'unexpected' }] });
+    return json({ items: [] });
+  });
+  vi.stubGlobal('fetch', fetch);
+  function Week() {
+    const { atera } = useTimeRecordings(entries, 'u1');
+    return <>
+      <output>{[...atera.rows.values()].filter(item => item.canStart).length} available</output>
+      {atera.failed && <button onClick={atera.retry}>Read again</button>}
+    </>;
+  }
+  renderRoutes([page(<Week />)], '/', testUser(['time.own']));
+  expect(await screen.findByText('50 available')).toBeVisible();
+  await userEvent.click(await screen.findByRole('button', { name: 'Read again' }));
+  expect(await screen.findByText('51 available')).toBeVisible();
+  expect(batches).toEqual([50, 1, 1]);
+});
+
 it('records hours saved without Atera later from the row menu, and marks what Atera already has', async () => {
   const fetch = server(); vi.stubGlobal('fetch', fetch);
   renderRoutes([page(<TimesheetPage />)], '/', testUser(['time.own', 'service.read']));
@@ -84,4 +112,102 @@ it('opens the card of a recording without a clear answer from its row, to check 
   const card = await screen.findByRole('dialog', { name: 'Record time in Atera · 0.5 h · #4713' });
   expect(within(card).getByRole('link', { name: 'Check in Atera' })).toHaveAttribute('href', 'https://atera.example/ticket/4713');
   expect(within(card).getByRole('radiogroup', { name: /Did it happen\?/ })).toBeVisible();
+});
+
+it('never offers to send while the read is pending or failed, then retries only the read', async () => {
+  const fetch = server();
+  const original = fetch.getMockImplementation()!;
+  let release!: (result: Response) => void;
+  const pending = new Promise<Response>(resolve => { release = resolve; });
+  let lookups = 0;
+  fetch.mockImplementation((url, init) => url === '/api/v1/actions/lookup' && ++lookups === 1 ? pending : original(url, init));
+  vi.stubGlobal('fetch', fetch);
+  renderRoutes([page(<TimesheetPage />)], '/', testUser(['time.own', 'service.read']));
+  await screen.findByText('Not in Atera yet');
+  const menu = () => within(itemOf('Not in Atera yet')).queryByRole('button', { name: /^More for/ });
+  await waitFor(() => expect(lookups).toBe(1));
+  expect(menu()).toBeNull();
+  release(json({}, 503));
+  expect(await screen.findByText(/Some Atera statuses are unavailable/)).toBeVisible();
+  expect(menu()).toBeNull();
+  await userEvent.click(screen.getByRole('button', { name: 'Try again' }));
+  await waitFor(() => expect(menu()).toBeVisible());
+  expect(lookups).toBe(2);
+  expect(fetch.mock.calls.filter(([url]) => url.startsWith('/api/v1/time/entries?'))).toHaveLength(1);
+  expect(fetch.mock.calls.some(([url]) => url === '/api/v1/actions' || url.endsWith('/preview'))).toBe(false);
+});
+
+it('does not offer a second recording when its result needs checking but the check id disappeared', async () => {
+  const fetch = server();
+  const original = fetch.getMockImplementation()!;
+  fetch.mockImplementation(async (url, init) => url === '/api/v1/actions/lookup' ? json({ items: [
+    { targetId: waiting.id, waiting: 1, done: 0, uncertain: 0, checkId: null },
+    { targetId: unclear.id, waiting: 0, done: 0, uncertain: 1, checkId: null },
+  ] }) : original(url, init));
+  vi.stubGlobal('fetch', fetch);
+  renderRoutes([page(<TimesheetPage />)], '/', testUser(['time.own']));
+  expect(await screen.findByText('Atera pending')).toBeVisible();
+  expect(within(itemOf('Unclear recording')).getByText('Check needed')).toBeVisible();
+  for (const description of ['Not in Atera yet', 'Unclear recording']) {
+    expect(within(itemOf(description)).queryByRole('button', { name: /^More for/ })).toBeNull();
+  }
+});
+
+it('keeps the check open on a failed read and rejects a different target before showing the right card', async () => {
+  const fetch = server();
+  const original = fetch.getMockImplementation()!;
+  let reads = 0;
+  fetch.mockImplementation(async (url, init) => {
+    if (url === '/api/v1/actions/' + uncertainAction.id) {
+      if (++reads === 1) return json({}, 503);
+      if (reads === 2) return json({ ...uncertainAction, targetId: waiting.id });
+    }
+    return original(url, init);
+  });
+  vi.stubGlobal('fetch', fetch);
+  renderRoutes([page(<TimesheetPage />)], '/', testUser(['time.own', 'service.read']));
+  await screen.findByText('Check needed');
+  await userEvent.click(within(itemOf('Unclear recording')).getByRole('button', { name: /^More for/ }));
+  await userEvent.click(await screen.findByRole('menuitem', { name: 'Check the recording in Atera' }));
+  for (const count of [1, 2]) {
+    const dialog = within(await screen.findByRole('dialog', { name: 'Record time in Atera' }));
+    const retry = await dialog.findByRole('button', { name: 'Try again' });
+    expect(reads).toBe(count);
+    expect(dialog.queryByRole('radiogroup')).toBeNull();
+    await userEvent.click(retry);
+  }
+  expect(await screen.findByRole('radiogroup', { name: /Did it happen/ })).toBeVisible();
+  expect(reads).toBe(3);
+});
+
+it('shows independent PowerOffice history for own CRM entries without contacting the provider', async () => {
+  const fetch = server();
+  const original = fetch.getMockImplementation()!;
+  const other = row('someone-else', { technicianId: 'u2', description: 'Another technician' });
+  fetch.mockImplementation(async (url, init) => {
+    if (url.startsWith('/api/v1/time/entries?')) {
+      const result = await (await original(url, init)).json();
+      return json({ ...result, items: [...result.items, other], totalCount: 6 });
+    }
+    if (url === '/api/v1/actions/kinds?system=poweroffice') return json([{ kind: 'time.record' }]);
+    if (url === '/api/v1/actions/lookup' && JSON.parse(String(init?.body)).system === 'poweroffice') return json({ items: [
+      { targetId: waiting.id, waiting: 0, done: 1, uncertain: 0, checkId: null },
+      { targetId: recorded.id, waiting: 1, done: 0, uncertain: 0, checkId: null },
+      { targetId: unclear.id, waiting: 0, done: 0, uncertain: 1, checkId: 'go-check' },
+    ] });
+    return original(url, init);
+  });
+  vi.stubGlobal('fetch', fetch);
+  renderRoutes([page(<TimesheetPage />)], '/', testUser(['time.own', 'service.read']));
+  expect(await screen.findByText('In PowerOffice')).toBeVisible();
+  expect(within(itemOf('Already in Atera')).getByText('PowerOffice Go pending')).toBeVisible();
+  const review = screen.getAllByRole('button', { name: /^PowerOffice ·/ });
+  expect(review).toHaveLength(1);
+  expect(itemOf('No ticket')).toContainElement(review[0]!);
+  const calls = fetch.mock.calls.filter(([url]) => url === '/api/v1/actions/lookup').map(([, init]) => JSON.parse(String(init?.body)));
+  expect(calls).toContainEqual({ system: 'poweroffice', targetType: 'time-entry', targetIds: [waiting.id, recorded.id, unclear.id, noTicket.id] });
+  await userEvent.click(within(itemOf('Unclear recording')).getByRole('button', { name: /^More for/ }));
+  expect(await screen.findByRole('menuitem', { name: 'Check the recording in PowerOffice' })).toBeVisible();
+  expect(screen.getByRole('menuitem', { name: 'Check the recording in Atera' })).toBeVisible();
+  expect(fetch.mock.calls.some(([url]) => url.includes('/time/poweroffice/'))).toBe(false);
 });

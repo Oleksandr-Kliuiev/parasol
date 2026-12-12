@@ -1,5 +1,5 @@
 import { useCallback, useMemo } from 'react';
-import { useInfiniteQuery, useQueries, useQuery, useQueryClient, type InfiniteData } from '@tanstack/react-query';
+import { queryOptions, useInfiniteQuery, useQueries, useQuery, useQueryClient, type InfiniteData } from '@tanstack/react-query';
 import { api, query } from '../../api/client';
 import {
   isWaiting, type ActionKind, type ActionPage, type ActionPreview, type ActionRequest, type ActionTargetFacts, type VendorAction,
@@ -58,13 +58,22 @@ export async function settleAction(action: VendorAction, outcome: 'Succeeded' | 
  * is about to offer it; false while unknown or unreadable.
  */
 export function useActionAvailable(system: string, kind: string, enabled = true): boolean {
-  const data = useActionKinds(system, enabled);
-  return enabled && Array.isArray(data) && data.some((item) => item.kind === kind);
+  return useActionAvailability(system, kind, enabled).available;
+}
+
+/** Lists that offer a retry need to distinguish an unreadable switch from one that is off. */
+export function useActionAvailability(system: string, kind: string, enabled = true) {
+  const result = useActionKinds(system, enabled);
+  return {
+    available: enabled && result.isSuccess && Array.isArray(result.data) && result.data.some((item) => item.kind === kind),
+    failed: enabled && (result.isError || result.isPaused),
+    retry: result.refetch,
+  };
 }
 
 /** Whether the person may ask for this kind for many targets with one confirmation now (M45); false while unknown or unreadable. */
 export function useBatchAvailable(system: string, kind: string, enabled = true): boolean {
-  const data = useActionKinds(system, enabled);
+  const { data } = useActionKinds(system, enabled);
   return enabled && Array.isArray(data) && data.some((item) => item.kind === kind && item.batch === true);
 }
 
@@ -76,7 +85,7 @@ function useActionKinds(system: string, enabled: boolean) {
     queryFn: async ({ signal }) => (await api.get<ActionKind[]>(`${BASE}/kinds${query({ system })}`, signal)).data,
     staleTime: 60_000,
     retry: false,
-  }).data;
+  });
 }
 
 /** One action, read again every two seconds while the worker still has it (UX: a page that waits for the worker polls). */
@@ -112,18 +121,41 @@ export function useActionLog(filters: ActionLogFilters, options: { enabled?: boo
  * A page whose lookup failed leaves its rows without facts; nothing is claimed about them.
  */
 export function useActionFacts(system: string, targetType: string, pages: readonly (readonly string[])[], enabled = true) {
+  const batches = pages.flatMap((ids) => chunks(ids, factsLimit));
   return useQueries({
-    queries: pages.filter((ids) => ids.length > 0).flatMap((ids) => chunks(ids, factsLimit)).map((ids) => ({
+    queries: batches.map((ids) => queryOptions({
       queryKey: actionKeys.facts(system, targetType, ids),
       enabled,
       retry: false,
       staleTime: 30_000,
-      queryFn: async () => (await api.post<{ items: ActionTargetFacts[] }>(`${BASE}/lookup`, { system, targetType, targetIds: ids })).data,
+      queryFn: async () => {
+        const { data } = await api.post<{ items: ActionTargetFacts[] }>(`${BASE}/lookup`, { system, targetType, targetIds: ids });
+        if (!Array.isArray(data?.items) || new Set(data.items.map(item => item?.targetId)).size !== data.items.length
+          || !data.items.every(item => item && ids.includes(item.targetId)
+          && (item.checkId == null || (typeof item.checkId === 'string' && /^[\w-]+$/.test(item.checkId)))
+          && [item.done, item.waiting, item.uncertain].every(count => Number.isSafeInteger(count) && count >= 0))) {
+          throw new Error('Invalid action lookup');
+        }
+        return data;
+      },
+      // A person may close the confirmation while the worker still has the hours.
+      refetchInterval: ({ state }) => targetType === 'time-entry' && state.status === 'success'
+        && state.data?.items.some(item => item.waiting > 0) ? 5_000 : false,
     })),
     combine: (results) => {
       const facts = new Map<string, ActionTargetFacts>();
-      for (const result of results) for (const item of result.data?.items ?? []) facts.set(item.targetId, item);
-      return { facts, loading: results.some((r) => r.isPending && r.fetchStatus !== 'idle'), failed: results.some((r) => r.isError) };
+      const known = new Set<string>();
+      const failures = results.filter(r => r.isError || r.isPaused || r.data?.items.some(item => item.uncertain > 0 && !item.checkId));
+      results.forEach((result, index) => {
+        if (!result.isSuccess || result.isPaused) return;
+        for (const item of result.data.items) facts.set(item.targetId, item);
+        // The API omits targets with no history. Only a completed read can establish that absence.
+        if (!result.isFetching) for (const id of batches[index]!) known.add(id);
+      });
+      return {
+        facts, known, loading: results.some(r => r.isLoading), failed: failures.length > 0,
+        retry: () => { for (const result of failures) void result.refetch(); },
+      };
     },
   });
 }

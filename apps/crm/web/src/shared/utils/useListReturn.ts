@@ -5,7 +5,7 @@ import { useCurrentUser } from '../../auth/CurrentUserContext';
 
 interface Visit {
   values: Map<string, unknown>;
-  anchor?: { href: string; offset: number; pages: number };
+  anchor?: { href: string; offset: number; pages: number; row?: string };
 }
 
 // Bounded, tab-local memory. Searches never need to go into web storage or a new URL.
@@ -52,7 +52,8 @@ export function useListReturn(list?: PageState) {
       const link = event.target.closest<HTMLAnchorElement>('a[href]') ??
         event.target.closest('tr')?.querySelector<HTMLAnchorElement>('a[href]');
       if (link && link.origin === window.location.origin && !link.target) {
-        visit.anchor = { href: link.href, offset: link.getBoundingClientRect().top, pages };
+        const row = link.closest<HTMLElement>('[data-return-row][id]')?.id;
+        visit.anchor = { href: link.href, offset: link.getBoundingClientRect().top, pages, row };
       }
     };
     document.addEventListener('click', remember, true);
@@ -68,6 +69,7 @@ export function useListReturn(list?: PageState) {
     }
     const restore = () => {
       const match = Array.from(document.links).find(link => link.href === target.href &&
+        (!target.row || link.closest<HTMLElement>('[data-return-row]')?.id === target.row) &&
         !link.closest('nav,header,aside') && link.getClientRects().length);
       if (!match) return;
       restoring.current = undefined;

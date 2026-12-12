@@ -88,6 +88,7 @@ const commonDurations = [0.25, 0.5, 0.75, 1, 2] as const;
 
 interface TimeEntryDialogProps {
   entry?: TimeEntry; defaultDate?: string; taskContext?: TaskTimeContext; ticketContext?: TicketTimeContext; onClose: () => void; onSaved?: (hours: number, id: string, day: string) => void;
+  recordedInGo?: boolean;
   /** Hears whether the form holds anything the person typed, so its host can ask before Escape or a click outside drops it. */
   onDirtyChange?: (dirty: boolean) => void;
 }
@@ -178,7 +179,7 @@ export function TimeEntryDialog(props: TimeEntryDialogProps) {
   return <TimeEntryForm key={scope} {...props} scope={scope} />;
 }
 
-function TimeEntryForm({ entry, defaultDate, taskContext, ticketContext, onClose, onDirtyChange, onSaved, scope }: TimeEntryDialogProps & { scope: string }) {
+function TimeEntryForm({ entry, recordedInGo, defaultDate, taskContext, ticketContext, onClose, onDirtyChange, onSaved, scope }: TimeEntryDialogProps & { scope: string }) {
   const styles = useDialogStyles();
   const local = useStyles();
   const { t } = useTranslation();
@@ -250,8 +251,8 @@ function TimeEntryForm({ entry, defaultDate, taskContext, ticketContext, onClose
   const recordFacts = useActionFacts('atera', 'time-entry', entry && own && entry.externalTicketId !== null ? [[entry.id]] : []);
   const recorded = entry ? recordFacts.facts.get(entry.id) : undefined;
   const inAtera = (recorded?.done ?? 0) > 0;
-  const onItsWay = (recorded?.waiting ?? 0) > 0 || (recorded?.uncertain ?? 0) > 0;
-  const factsKnown = !entry || (!recordFacts.loading && !recordFacts.failed);
+  const onItsWay = (recorded?.waiting ?? 0) > 0 || (recorded?.uncertain ?? 0) > 0 || Boolean(recorded?.checkId);
+  const factsKnown = !entry || entry.externalTicketId === null || recordFacts.known.has(entry.id);
   // Offered for the person's own entry on a ticket Parasoll knows for the customer, not yet in Atera, and only while Atera takes
   // recorded hours (its switches and the person's access).
   const canRecord = useActionAvailable('atera', 'time.record', ticketNumber !== null && check.state === 'found' && own && factsKnown && !inAtera && !onItsWay);
@@ -418,6 +419,7 @@ function TimeEntryForm({ entry, defaultDate, taskContext, ticketContext, onClose
               <Text id={recordHint} className={local.recordHint}>{t('time.recordInAteraHint')}</Text>
             </div>}
             {inAtera && <Text className={mergeClasses(local.record, local.recordHint)}>{t('time.alreadyRecorded')}</Text>}
+            {recordedInGo && <Text className={mergeClasses(local.record, local.recordHint)}>{t('time.alreadyInGo')}</Text>}
             <div className={local.flags}>
               <Switch label={t('time.fields.billable')} checked={billable} onChange={(_, d) => setBillable(d.checked)} />
               <Switch label={t('time.fields.onsite')} checked={onsite} onChange={(_, d) => setOnsite(d.checked)} />

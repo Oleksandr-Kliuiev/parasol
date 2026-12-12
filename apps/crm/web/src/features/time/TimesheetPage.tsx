@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useState } from 'react';
-import { Button, Text, makeStyles, useRestoreFocusTarget } from '@fluentui/react-components';
+import { Button, MessageBar, MessageBarActions, MessageBarBody, Text, makeStyles, useRestoreFocusTarget } from '@fluentui/react-components';
 import { Add20Regular, CheckmarkCircle20Regular, ChevronLeft20Regular, ChevronRight20Regular, Clock20Regular, MoneyOff20Regular } from '@fluentui/react-icons';
 import { useTranslation } from 'react-i18next';
-import { cardSurface, h } from '../../app/hearth';
-import { localeOf } from '../../i18n';
+import { cardSurface } from '../../app/hearth';
+import { useListReturn, useListState } from '../../shared/utils/useListReturn';
 import { ConfirmDialog } from '../../shared/components/ConfirmDialog';
 import { StatGrid, StatTile } from '../../shared/components/KpiTile';
 import { ErrorState } from '../../shared/components/ErrorState';
@@ -15,13 +15,15 @@ import { errorMessage } from '../../shared/utils/errors';
 import { formatDate, formatNumber, todayIso } from '../../shared/utils/format';
 import { addDays, startOfWeek } from '../../shared/utils/week';
 import { useCurrentUser } from '../../auth/CurrentUserContext';
-import { ActionDetailDialog } from '../actions/ActionDetailDialog';
+import { ActionLookupDialog } from '../actions/ActionDetailDialog';
 import { ActionDialog } from '../actions/ActionDialog';
-import { useAction, useActionAvailable, useActionFacts } from '../actions/api';
+import { systemName } from '../integrations/labels';
 import { useAllTimeEntries, useTimeActions } from './api';
 import { PowerOfficeDialog } from './PowerOfficeTime';
 import { TimeEntryDialogHost } from './TimeEntryDialog';
-import { TimesheetDay, type AteraRecording } from './TimesheetDay';
+import { TimesheetWeekPicker } from './TimesheetWeekPicker';
+import { TimesheetDay } from './TimesheetDay';
+import { useTimeRecordings, type RecordingCheck } from './timeRecordings';
 import type { TimeEntry } from './types';
 
 const useStyles = makeStyles({
@@ -30,14 +32,6 @@ const useStyles = makeStyles({
   toolbar: { flexWrap: 'wrap' },
   earlier: { display: 'none', '@media (max-width: 600px)': { display: 'block', padding: '8px' } },
   folded: { '@media (max-width: 600px)': { display: 'none' } },
-  range: {
-    display: 'grid',
-    justifyItems: 'center',
-    minWidth: '168px',
-    '@media (max-width: 480px)': { minWidth: 0, flex: '1 1 0' },
-  },
-  weekNumber: { fontFamily: h.display, fontSize: '16px', lineHeight: '20px', fontWeight: 600, fontVariantNumeric: 'tabular-nums' },
-  days: { color: h.muted, fontSize: '12.5px', lineHeight: '18px', fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap' },
   // Three figures of the week in one row; on a phone the third takes the whole second row instead of half of it.
   stats: {
     gridTemplateColumns: 'repeat(3, minmax(0, 1fr))',
@@ -46,30 +40,17 @@ const useStyles = makeStyles({
   week: { ...cardSurface, overflow: 'hidden', minWidth: 0 },
 });
 
-/** The ISO week number of a Monday (YYYY-MM-DD): the week that holds that year's 4 January is week 1. */
-function isoWeek(monday: string): number {
-  const thursday = new Date(`${monday}T12:00:00Z`);
-  thursday.setUTCDate(thursday.getUTCDate() + 3);
-  const firstThursday = new Date(Date.UTC(thursday.getUTCFullYear(), 0, 4, 12));
-  firstThursday.setUTCDate(firstThursday.getUTCDate() + 3 - ((firstThursday.getUTCDay() + 6) % 7));
-  return 1 + Math.round((thursday.getTime() - firstThursday.getTime()) / (7 * 86_400_000));
-}
-
-/** "19–25 Oct 2026" in the interface language. */
-const weekDays = (monday: string, sunday: string, language: string) =>
-  new Intl.DateTimeFormat(localeOf(language), { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' })
-    .formatRange(new Date(`${monday}T12:00:00Z`), new Date(`${sunday}T12:00:00Z`));
-
 /** The week a technician books their own hours in (FR-TIM-02). */
 export function TimesheetPage() {
   const styles = useStyles();
-  const { t, i18n } = useTranslation();
+  const { t } = useTranslation();
   const notify = useNotify();
   const actions = useTimeActions();
-  const [monday, setMonday] = useState(() => startOfWeek(todayIso()));
+  useListReturn();
+  const today = todayIso();
+  const [monday, setMonday] = useListState('week', startOfWeek(today));
   const [dialog, setDialog] = useState<{ entry?: TimeEntry; date?: string } | null>(null);
   const shown = useKeptWhileClosing(dialog);
-  const canGo = useActionAvailable('poweroffice', 'time.record');
   const [goEntry, setGoEntry] = useState<string | null>(null);
   const [removing, setRemoving] = useState<TimeEntry | null>(null);
   const shownRemoval = useKeptWhileClosing(removing);
@@ -78,42 +59,51 @@ export function TimesheetPage() {
   // A week is short: all of it is loaded, page after page, so no day misses an entry (DEV-12).
   const { data, error, isPending, refetch } = useAllTimeEntries({ from: monday, to: sunday, mine: true });
   const days = Array.from({ length: 7 }, (_, i) => addDays(monday, i));
-  const today = todayIso();
-  const [expanded, setExpanded] = useState(false);
+  const [expanded, setExpanded] = useListState('earlier', false);
   const [target, setTarget] = useState('');
-  const locate = useCallback((day: string) => setMonday(startOfWeek(day)), []);
+  const locate = useCallback((day: string) => setMonday(startOfWeek(day)), [setMonday]);
   const previous = data && days.includes(today) ? days.filter(day => day < today && !data.items.some(e => e.workDate === day)) : [];
   const todayHours = data && days.includes(today)
     ? data.items.filter(e => e.workDate === today).reduce((total, e) => total + e.hours, 0) : undefined;
+  const switchWeek = (day: string) => {
+    setTarget('');
+    setExpanded(false);
+    locate(day);
+  };
+  const showDay = (day: string) => {
+    locate(day);
+    setExpanded(day < today && startOfWeek(day) === startOfWeek(today));
+    setTarget('day-' + day);
+  };
   useEffect(() => {
-    if (!target || !data) return;
-    const element = document.getElementById(target) ??
-      (target.startsWith('go-') ? document.getElementById('entry-' + target.slice(3)) : null);
-    if (!element) return;
-    const origin = document.activeElement;
-    const timer = window.setTimeout(() => {
-      if (element.isConnected && (document.activeElement === origin || document.activeElement === document.body)) {
-        element.focus();
-        element.scrollIntoView?.({ block: 'center' });
-      }
+    if (!target) return;
+    // Wait for the closing modal to release focus. A new user action, even while the week
+    // is still loading, takes precedence over the requested jump.
+    const cancel = () => setTarget('');
+    document.addEventListener('keydown', cancel, true);
+    document.addEventListener('pointerdown', cancel, true);
+    const timer = data && window.setTimeout(() => {
+      const element = document.getElementById(target) ??
+        (target.startsWith('go-') ? document.getElementById('entry-' + target.slice(3)) : null);
+      if (!element || document.querySelector('[aria-modal="true"]')) return;
+      element.focus();
+      element.scrollIntoView?.({ block: 'center' });
       setTarget('');
     }, 260);
-    return () => window.clearTimeout(timer);
+    return () => {
+      window.clearTimeout(timer);
+      document.removeEventListener('keydown', cancel, true);
+      document.removeEventListener('pointerdown', cancel, true);
+    };
   }, [target, data]);
-  const waiting = (data?.items ?? []).filter((e) => e.status === 'New').length;
+  const waiting = data?.items.filter((e) => e.status === 'New').length;
   const hoursText = (hours: number | undefined) => (hours === undefined ? t('myDay.loadingValue') : t('myDay.kpi.hoursValue', { hours: formatNumber(hours) }));
 
-  // M39: the person's own Parasoll entries on a ticket can be recorded in Atera later; what Atera has of them is read for the week
-  // in one lookup (per 50 entries), and a recording without a clear answer is checked from its card.
   const user = useCurrentUser();
-  const onTickets = (data?.items ?? []).filter((e) => e.source === 'Crm' && e.externalTicketId !== null && e.technicianId === user.id);
-  const recordings = useActionFacts('atera', 'time-entry', [onTickets.map((e) => e.id)]);
-  const recordAvailable = useActionAvailable('atera', 'time.record', onTickets.length > 0);
+  const recordings = useTimeRecordings(data?.items ?? [], user.id);
   const [recording, setRecording] = useState<TimeEntry | null>(null);
   const shownRecording = useKeptWhileClosing(recording);
-  const [checking, setChecking] = useState<string | null>(null);
-  const checked = useAction(checking).data ?? null;
-  const atera: AteraRecording = { facts: recordings.facts, available: recordAvailable, onRecord: setRecording, onCheck: setChecking };
+  const [checking, setChecking] = useState<RecordingCheck | null>(null);
 
   // Deleting an entry cannot be undone, so it asks first; the day's register button then takes the focus the row had.
   const remove = async () => {
@@ -140,14 +130,13 @@ export function TimesheetPage() {
         }
       />
       <Toolbar className={styles.toolbar}>
-        <Button icon={<ChevronLeft20Regular />} aria-label={t('time.previousWeek')} onClick={() => setMonday(addDays(monday, -7))} />
-        <span className={styles.range}>
-          <span className={styles.weekNumber}>{t('time.weekNumber', { week: isoWeek(monday) })}</span>
-          <span className={styles.days}>{weekDays(monday, sunday, i18n.language)}</span>
-        </span>
-        <Button icon={<ChevronRight20Regular />} aria-label={t('time.nextWeek')} onClick={() => setMonday(addDays(monday, 7))} />
-        <Button onClick={() => setMonday(startOfWeek(todayIso()))}>{t('time.thisWeek')}</Button>
-        <Button onClick={() => { locate(today); setTarget('day-' + today); }}>
+        <Button icon={<ChevronLeft20Regular />} aria-label={t('time.previousWeek')} disabled={monday === '0001-01-01'}
+          onClick={() => switchWeek(addDays(monday, -7))} />
+        <TimesheetWeekPicker monday={monday} sunday={sunday} onPick={showDay} />
+        <Button icon={<ChevronRight20Regular />} aria-label={t('time.nextWeek')} disabled={sunday === '9999-12-26'}
+          onClick={() => switchWeek(addDays(monday, 7))} />
+        <Button onClick={() => switchWeek(today)}>{t('time.thisWeek')}</Button>
+        <Button onClick={() => showDay(today)}>
           {t('portal.today')}{todayHours !== undefined && ' · ' + hoursText(todayHours)}
         </Button>
       </Toolbar>
@@ -158,13 +147,19 @@ export function TimesheetPage() {
         <>
           <StatGrid className={styles.stats}>
             <StatTile icon={<Clock20Regular />} tone="ember" label={t('time.fields.hours')} value={hoursText(data?.summary.hours)}
-              note={t('time.billableTotal', { hours: formatNumber(data?.summary.billableHours ?? 0) })} />
+              note={data && t('time.billableTotal', { hours: formatNumber(data.summary.billableHours) })} />
             <StatTile icon={<CheckmarkCircle20Regular />} tone="spruce" label={t('time.statuses.Approved')} value={hoursText(data?.summary.approvedHours)}
-              note={t('time.pendingCount', { count: waiting })} />
+              note={waiting !== undefined ? t('time.pendingCount', { count: waiting }) : undefined} />
             <StatTile icon={<MoneyOff20Regular />} label={t('time.nonBillable')}
               value={hoursText(data ? data.summary.hours - data.summary.billableHours : undefined)} />
           </StatGrid>
-          <div className={styles.week}>
+          {[recordings.atera, recordings.go].map(provider => provider.failed && (
+            <MessageBar key={provider.system} intent="warning" layout="multiline">
+              <MessageBarBody>{t('time.recordingUnavailable', { system: systemName(t, provider.system) })}</MessageBarBody>
+              <MessageBarActions><Button onClick={provider.retry}>{t('common.retry')}</Button></MessageBarActions>
+            </MessageBar>
+          ))}
+          <div className={styles.week} aria-busy={isPending || recordings.atera.loading || recordings.go.loading}>
             {previous.length > 0 && <div className={styles.earlier}>
               <Button size="small" aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>
                 {t('portal.emptyDays')} · {previous.length}
@@ -173,7 +168,8 @@ export function TimesheetPage() {
             {days.map((day) => (
               <div key={day} className={!expanded && previous.includes(day) ? styles.folded : undefined}>
               <TimesheetDay day={day} today={day === today} entries={(data?.items ?? []).filter((e) => e.workDate === day)}
-                loading={isPending} atera={atera} onPowerOffice={canGo ? setGoEntry : undefined} onRegister={(date) => setDialog({ date })} onEdit={(entry) => setDialog({ entry })} onRemove={setRemoving} />
+                loading={isPending} recordings={recordings} onCheck={setChecking} onRecord={setRecording} onPowerOffice={setGoEntry}
+                onRegister={(date) => setDialog({ date })} onEdit={(entry) => setDialog({ entry })} onRemove={setRemoving} />
               </div>
             ))}
           </div>
@@ -190,12 +186,14 @@ export function TimesheetPage() {
         setGoEntry(null);
         if (id) setTarget('go-' + id);
       }} />
-      <TimeEntryDialogHost onSaved={(_, id, day) => { locate(day); setTarget('entry-' + id); }} open={dialog !== null} entry={shown?.entry} defaultDate={shown?.date} onClose={() => setDialog(null)} />
+      <TimeEntryDialogHost onSaved={(_, id, day) => { locate(day); setTarget('entry-' + id); }} open={dialog !== null} entry={shown?.entry}
+        recordedInGo={shown?.entry && recordings.go.rows.get(shown.entry.id)?.recorded} defaultDate={shown?.date} onClose={() => setDialog(null)} />
       <ActionDialog
         request={recording ? { system: 'atera', kind: 'time.record', targetType: 'time-entry', targetId: recording.id, parameters: {} } : null}
         title={t('time.recordTitle', { number: `#${shownRecording?.externalTicketId ?? ''}` })} confirm={t('time.recordConfirm')}
         details={<Text block>{t('time.recordLater')}</Text>} onClose={() => setRecording(null)} />
-      <ActionDetailDialog action={checking !== null && checked?.id === checking ? checked : null} onClose={() => setChecking(null)} />
+      <ActionLookupDialog lookup={checking && { id: checking.id, system: checking.system, kind: 'time.record',
+        targetType: 'time-entry', targetId: checking.entryId }} onClose={() => setChecking(null)} />
     </>
   );
 }

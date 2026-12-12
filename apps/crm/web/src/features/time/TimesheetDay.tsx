@@ -10,8 +10,8 @@ import { localeOf } from '../../i18n';
 import { Permissions, useCan } from '../../auth/CurrentUserContext';
 import { AppLink } from '../../shared/components/AppLink';
 import { formatDate, formatNumber } from '../../shared/utils/format';
-import { ActionStatusBadge } from '../actions/ActionStatusBadge';
-import type { ActionTargetFacts } from '../actions/types';
+import { systemName } from '../integrations/labels';
+import type { RecordingCheck, RecordingStatus, TimeSystem, WeekRecordings } from './timeRecordings';
 import type { TimeEntry, TimeEntryStatus } from './types';
 
 const useStyles = makeStyles({
@@ -96,7 +96,8 @@ const useStyles = makeStyles({
   org: { fontWeight: tokens.fontWeightSemibold },
   description: { color: h.muted, fontSize: '13px', lineHeight: '18px' },
   side: { display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'flex-end', gap: '6px', minWidth: 0,
-    '@media (max-width: 600px)': { justifyContent: 'flex-start' } },
+    maxWidth: 'min(42vw, 390px)',
+    '@media (max-width: 600px)': { justifyContent: 'flex-start', maxWidth: '100%' } },
   // Edit and Delete sit apart: a slip of the pointer must not land on the other one.
   actions: { display: 'flex', gap: '8px' },
 });
@@ -107,15 +108,16 @@ const statusColor: Record<TimeEntryStatus, BadgeProps['color']> = { New: 'inform
 const weekdayOf = (iso: string, language: string, weekday: 'short' | 'long') =>
   new Intl.DateTimeFormat(localeOf(language), { weekday, timeZone: 'UTC' }).format(new Date(`${iso}T12:00:00Z`));
 
-/**
- * What the row knows of an entry's way to Atera (M39): the facts of its recording, read for the whole week at once, and whether Atera
- * takes recorded hours now. Only the person's own Parasoll entries on a ticket have any.
- */
-export interface AteraRecording {
-  facts: ReadonlyMap<string, ActionTargetFacts>;
-  available: boolean;
-  onRecord: (entry: TimeEntry) => void;
-  onCheck: (actionId: string) => void;
+function RecordingBadge({ system, state }: { system: TimeSystem; state?: RecordingStatus }) {
+  const { t } = useTranslation();
+  if (!state) return null;
+  const name = systemName(t, system);
+  if (state.uncertain) return <Badge appearance="tint" color="warning">
+    {name} · <span>{t('actions.status.Uncertain')}</span>
+  </Badge>;
+  if (state.waiting) return <Badge appearance="tint" color="informative">{t('time.recordingPending', { system: name })}</Badge>;
+  if (!state.recorded) return null;
+  return <Badge appearance="tint" color="informative">{t(system === 'atera' ? 'time.recordedInAtera' : 'time.recordedInGo')}</Badge>;
 }
 
 interface TimesheetDayProps {
@@ -123,15 +125,17 @@ interface TimesheetDayProps {
   today: boolean;
   entries: TimeEntry[];
   loading: boolean;
-  atera?: AteraRecording;
-  onPowerOffice?: (id: string) => void;
+  recordings: WeekRecordings;
+  onRecord: (entry: TimeEntry) => void;
+  onCheck: (check: RecordingCheck) => void;
+  onPowerOffice: (id: string) => void;
   onRegister: (date: string) => void;
   onEdit: (entry: TimeEntry) => void;
   onRemove: (entry: TimeEntry) => void;
 }
 
 /** A day of the timesheet; a day without hours is one quiet line with its register action. */
-export function TimesheetDay({ day, today, entries, loading, atera, onRegister, onEdit, onRemove, onPowerOffice }: TimesheetDayProps) {
+export function TimesheetDay({ day, today, entries, loading, recordings, onCheck, onRecord, onRegister, onEdit, onRemove, onPowerOffice }: TimesheetDayProps) {
   const styles = useStyles();
   const { t, i18n } = useTranslation();
   const restoreFocusTarget = useRestoreFocusTarget();
@@ -149,7 +153,7 @@ export function TimesheetDay({ day, today, entries, loading, atera, onRegister, 
           <h2 id={headingId} className={styles.heading}>
             {weekdayOf(day, i18n.language, 'long')} <span className={styles.dateText}>{formatDate(day)}</span>
           </h2>
-          <Badge appearance="tint" color={total > 0 ? 'success' : 'subtle'}>{t('time.dayTotal', { hours: formatNumber(total) })}</Badge>
+          <Badge appearance="tint" color={total > 0 ? 'success' : 'subtle'}>{loading ? t('myDay.loadingValue') : t('time.dayTotal', { hours: formatNumber(total) })}</Badge>
         </div>
         {entries.length === 0 && !loading && <Text className={styles.empty}>{t('time.noEntriesDay')}</Text>}
         <CompactControls.Provider value>
@@ -162,13 +166,13 @@ export function TimesheetDay({ day, today, entries, loading, atera, onRegister, 
       {entries.length > 0 && (
         <ul className={styles.list}>
           {entries.map((entry) => {
-            const recording = entry.source === 'Crm' && entry.externalTicketId !== null ? atera?.facts.get(entry.id) : undefined;
-            const inAtera = (recording?.done ?? 0) > 0;
-            const checkId = recording?.uncertain ? recording.checkId : null;
-            const canRecord = Boolean(atera?.available) && entry.source === 'Crm' && entry.externalTicketId !== null && !inAtera && !checkId &&
-              !recording?.waiting;
+            const atera = recordings.atera.rows.get(entry.id);
+            const go = recordings.go.rows.get(entry.id);
+            const checks = [atera?.check, go?.check].filter((check): check is RecordingCheck => Boolean(check));
+            const showMenu = atera?.canStart || checks.length > 0;
+            const editable = entry.source === 'Crm' && entry.status === 'New' && !entry.isLocked;
             const named = { hours: formatNumber(entry.hours), organization: entry.organizationName, date: formatDate(day) };
-            return <li key={entry.id} id={'entry-' + entry.id} tabIndex={-1} className={styles.entry}>
+            return <li key={entry.id} id={'entry-' + entry.id} data-return-row="" tabIndex={-1} className={styles.entry}>
               <span className={styles.hours}>{formatNumber(entry.hours)} {t('contracts.hoursShort')}</span>
               <span className={styles.work}>
                 <AppLink to={`/organizations/${entry.organizationId}`} className={styles.org}>{entry.organizationName}</AppLink>
@@ -181,28 +185,30 @@ export function TimesheetDay({ day, today, entries, loading, atera, onRegister, 
                 {entry.workType && <Badge appearance="outline">{entry.workType}</Badge>}
                 {!entry.billable && entry.status !== 'NonBillable' && <Badge appearance="tint" color="subtle">{t('time.nonBillable')}</Badge>}
                 {entry.source === 'Atera' && <Badge appearance="tint" color="informative">Atera</Badge>}
-                {inAtera && <Badge appearance="tint" color="informative">{t('time.recordedInAtera')}</Badge>}
-                {checkId && <ActionStatusBadge status="Uncertain" />}
+                <RecordingBadge system="atera" state={atera} />
+                <RecordingBadge system="poweroffice" state={go} />
                 <Badge appearance="tint" color={statusColor[entry.status]}>{t(`time.statuses.${entry.status}`)}</Badge>
-                {entry.source === 'Crm' && onPowerOffice && <Button {...restoreFocusTarget} size="small"
+                {go?.canStart && <Button {...restoreFocusTarget} size="small"
                   aria-label={t('portal.goNamed', { organization: entry.organizationName, hours: formatNumber(entry.hours), date: formatDate(day) })}
                   id={'go-' + entry.id} onClick={() => onPowerOffice(entry.id)}>PowerOffice</Button>}
-                {((entry.source === 'Crm' && entry.status === 'New' && !entry.isLocked) || canRecord || checkId) && (
+                {(editable || showMenu) && (
                   <span className={styles.actions}>
-                    {entry.source === 'Crm' && entry.status === 'New' && !entry.isLocked && <>
+                    {editable && <>
                       <Button {...restoreFocusTarget} size="small" appearance="subtle" icon={<Edit20Regular />}
                         aria-label={t('time.editNamed', named)} onClick={() => onEdit(entry)} />
                       <Button {...restoreFocusTarget} size="small" appearance="subtle" icon={<Delete20Regular />}
                         aria-label={t('time.deleteNamed', named)} onClick={() => onRemove(entry)} />
                     </>}
                     {/* The way to Atera for hours saved without it, or the check of a recording without a clear answer. */}
-                    {(canRecord || checkId) && <Menu positioning="below-end">
+                    {showMenu && <Menu positioning="below-end">
                       <MenuTrigger disableButtonEnhancement>
                         <Button {...restoreFocusTarget} size="small" appearance="subtle" icon={<MoreHorizontal20Regular />} aria-label={t('time.moreNamed', named)} />
                       </MenuTrigger>
                       <MenuPopover><MenuList>
-                        {canRecord && <MenuItem onClick={() => atera?.onRecord(entry)}>{t('time.recordInAteraItem')}</MenuItem>}
-                        {checkId && <MenuItem onClick={() => atera?.onCheck(checkId)}>{t('time.checkRecording')}</MenuItem>}
+                        {atera?.canStart && <MenuItem onClick={() => onRecord(entry)}>{t('time.recordInAteraItem')}</MenuItem>}
+                        {checks.map(check => <MenuItem key={check.id} onClick={() => onCheck(check)}>
+                          {t(check.system === 'atera' ? 'time.checkRecording' : 'time.checkGoRecording')}
+                        </MenuItem>)}
                       </MenuList></MenuPopover>
                     </Menu>}
                   </span>

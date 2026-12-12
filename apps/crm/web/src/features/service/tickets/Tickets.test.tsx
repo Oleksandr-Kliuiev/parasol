@@ -412,10 +412,13 @@ it('keeps the query, mine filter, open ticket and focus when returning from the 
   const first = within(await screen.findByRole('dialog', { name: '#4711 Printer is down' }));
   await userEvent.click(first.getByRole('link', { name: 'Havbris AS' }));
   await screen.findByText('Customer view');
-  await router.navigate(-1);
+  await act(async () => { await router.navigate(-1); });
   const back = within(await screen.findByRole('dialog', { name: '#4711 Printer is down' }));
   await userEvent.click(back.getByRole('button', { name: 'Close' }));
-  await waitFor(() => expect(screen.getByRole('button', { name: '#4711 Printer is down' })).toHaveFocus());
+  // The drawer releases the background after the history transition. Check both the route and the accessible row.
+  await waitFor(() => expect(new URLSearchParams(router.state.location.search).has('ticket')).toBe(false));
+  const row = await screen.findByRole('button', { name: '#4711 Printer is down' });
+  await waitFor(() => expect(row).toHaveFocus());
   expect(screen.getByRole('searchbox')).toHaveValue('Printer');
   expect(new URLSearchParams(router.state.location.search).get('mine')).toBe('1');
 });
