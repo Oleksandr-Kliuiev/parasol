@@ -1,5 +1,6 @@
 import { createContext, useCallback, useLayoutEffect, useContext, useEffect, useRef, useState, type RefObject } from 'react';
 import { UNSAFE_DataRouterContext } from 'react-router';
+import { restoreDraftFocus } from '../../shared/forms/restoreDraftFocus';
 import { useUnsavedChanges } from '../../shared/forms/useUnsavedChanges';
 import { UnsavedChangesDialog } from '../../shared/forms/UnsavedChangesDialog';
 import { TimeNavigation } from './timeNavigation';
@@ -142,11 +143,8 @@ export function TimeDraftDialog({ open, onClose, children }: {
   };
   const keepEditing = () => {
     setDiscard(null);
-    const field = returnTo.current; returnTo.current = null;
-    if (!field) return;
-    const back = () => { if (field.isConnected && (document.activeElement === document.body || !document.activeElement)) field.focus(); };
-    requestAnimationFrame(() => field.isConnected && field.focus());
-    window.setTimeout(back, 300); // after the question's exit motion, should its own focus return land on the page
+    restoreDraftFocus(returnTo.current);
+    returnTo.current = null;
   };
   // The question is a dialog nested in the form's own surface: when it closes, the form is the active dialog again (in the
   // accessibility tree and taking input), which a sibling dialog does not give back.

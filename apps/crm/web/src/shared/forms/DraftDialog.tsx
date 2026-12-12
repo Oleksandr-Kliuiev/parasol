@@ -3,6 +3,7 @@ import { UNSAFE_DataRouterContext, useBlocker } from 'react-router';
 import { DialogSurface } from '@fluentui/react-components';
 import { useTranslation } from 'react-i18next';
 import { Dialog } from '../components/Dialog';
+import { restoreDraftFocus } from './restoreDraftFocus';
 import { ConfirmDialog } from '../components/ConfirmDialog';
 
 interface Props {
@@ -41,11 +42,7 @@ export function DraftDialog({ open, onDismiss, children, maxWidth, dirty, busy, 
   };
   const stay = () => {
     setAsking(false);
-    const field = lastField.current;
-    requestAnimationFrame(() => field?.isConnected && field.focus());
-    window.setTimeout(() => {
-      if (field?.isConnected && document.activeElement === document.body) field.focus();
-    }, 300);
+    restoreDraftFocus(lastField.current);
   };
   return <Dialog open={open} onOpenChange={(_, data) => { if (!data.open) cancel(); }}>
     <DialogSurface style={{ maxWidth }}>

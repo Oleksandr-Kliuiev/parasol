@@ -61,6 +61,8 @@ test('PowerOffice review on a phone requires a project and an explicit decision'
   const search = dialog.getByRole('textbox', { name: /Find a PowerOffice project/ });
   await search.fill('Service');
   await expect(search).toHaveValue('Service');
+  await expect(search).toBeFocused();
+  await expect(dialog.getByRole('textbox', { name: /Internal comment/ })).toHaveValue('Private');
   expect((await search.boundingBox())!.width).toBeGreaterThanOrEqual(160);
   await dialog.getByRole('button', { name: 'Search', exact: true }).click();
   await dialog.getByRole('combobox', { name: 'Select project' }).selectOption('94');
