@@ -4,7 +4,6 @@ import {
   DialogActions,
   DialogBody,
   DialogContent,
-  DialogSurface,
   DialogTitle,
   Dropdown,
   Field,
@@ -15,7 +14,7 @@ import {
   Switch,
   Textarea,
 } from '@fluentui/react-components';
-import { Dialog } from '../../shared/components/Dialog';
+import { DraftDialog } from '../../shared/forms/DraftDialog';
 import { useTranslation } from 'react-i18next';
 import { ApiError } from '../../api/client';
 import { UserPicker } from '../../shared/components/UserPicker';
@@ -44,9 +43,7 @@ export function ActivityDialog({ open, onClose, ...props }: ActivityDialogProps)
   // The form mounts with the surface, once per opening, and keeps its activity while the dialog leaves.
   const activity = useKeptWhileClosing(props.activity, open);
   return (
-    <Dialog open={open} onOpenChange={(_, d) => !d.open && onClose()}>
-      <DialogSurface><ActivityForm key={activity?.id ?? 'new'} onClose={onClose} {...props} activity={activity} /></DialogSurface>
-    </Dialog>
+    <DraftDialog open={open} onDismiss={() => onClose()}><ActivityForm key={activity?.id ?? 'new'} onClose={onClose} {...props} activity={activity} /></DraftDialog>
   );
 }
 
@@ -180,7 +177,7 @@ function ActivityForm({ organizationId, opportunityId, contractId, activity, def
           </div>
         </DialogContent>
         <DialogActions>
-          <Button onClick={onClose}>{t('common.cancel')}</Button>
+          <Button data-dismiss-draft="" onClick={onClose}>{t('common.cancel')}</Button>
           <Button appearance="primary" type="submit" disabled={invalid || mutation.isPending}>
             {activity ? t('common.save') : t('activities.log')}
           </Button>

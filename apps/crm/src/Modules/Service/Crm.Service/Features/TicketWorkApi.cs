@@ -33,29 +33,34 @@ internal sealed class TicketWorkApi(DbContextOptions<ServiceDbContext> options,
             return result;
         }, ct), cancellationToken);
 
-    public Task<Result<PagedResult<TicketWorkRef>>> ListAsync(Guid organizationId, int? limit, string? cursor, CancellationToken cancellationToken) =>
+    public Task<Result<PagedResult<TicketWorkRef>>> ListAsync(Guid organizationId, int? limit, string? cursor, CancellationToken cancellationToken, string? search = null) =>
         customers.WithUsableAsync(organizationId, (_, ct) => owners.WithCurrentAsync<PagedResult<TicketWorkRef>>(organizationId, async (binding, ownerCt) =>
         {
             var after = KeysetCursor.Decode(cursor);
-            var scope = binding is null ? null : $"{organizationId:N}:{binding.LinkId:N}:{binding.CustomerId.ToString(CultureInfo.InvariantCulture)}";
-            if (cursor is not null && (after is null || scope is null || after.SortKey != scope ||
-                !long.TryParse(after.Then, NumberStyles.None, CultureInfo.InvariantCulture, out var externalId) || externalId <= 0))
+            var scope = binding is null ? null : ServiceFilters.Scope(
+                $"{organizationId:N}:{binding.LinkId:N}:{binding.CustomerId.ToString(CultureInfo.InvariantCulture)}:{search?.Trim()}");
+            var created = default(DateTimeOffset);
+            if (cursor is not null && (after is null || scope is null || (after.SortKey != scope + "0" && after.SortKey != scope + "1") ||
+                !DateTimeOffset.TryParseExact(after.Then, "O", CultureInfo.InvariantCulture, DateTimeStyles.None, out created)))
                 return Error.Validation("SRV_WORK_CURSOR_INVALID", "The saved-ticket page does not belong to this customer.");
             if (binding is null) return new PagedResult<TicketWorkRef>([], null, 0);
             await using var db = CreateReadContext();
             await using var lease = await db.Database.BeginTransactionAsync(IsolationLevel.Serializable, ownerCt);
-            var query = Eligible(db, binding);
+            var query = Eligible(db, binding).SearchTickets(search);
             var total = await query.CountAsync(ownerCt);
             if (after is not null)
             {
-                var lastExternal = long.Parse(after.Then!, CultureInfo.InvariantCulture);
-                query = query.Where(row => row.ExternalId > lastExternal || row.ExternalId == lastExternal && row.Id.CompareTo(after.Id) > 0);
+                var rank = after.SortKey == scope + "0" ? 0 : 1;
+                query = query.Where(row => (row.IsOpen ? 0 : 1) > rank ||
+                    ((row.IsOpen ? 0 : 1) == rank && (row.CreatedAtSource < created ||
+                        (row.CreatedAtSource == created && row.Id.CompareTo(after.Id) < 0))));
             }
             var take = KeysetCursor.ClampLimit(limit);
-            var page = await query.OrderBy(row => row.ExternalId).ThenBy(row => row.Id).Take(take + 1).ToListAsync(ownerCt);
+            var page = await query.OrderBy(row => row.IsOpen ? 0 : 1).ThenByDescending(row => row.CreatedAtSource)
+                .ThenByDescending(row => row.Id).Take(take + 1).ToListAsync(ownerCt);
             var rows = page.Take(take).Select(ToRef).ToList();
-            var next = page.Count > take ? new KeysetCursor(scope!, rows[^1].Id,
-                rows[^1].ExternalId.ToString(CultureInfo.InvariantCulture)).Encode() : null;
+            var next = page.Count > take ? new KeysetCursor(scope + (page[take - 1].IsOpen ? "0" : "1"), rows[^1].Id,
+                page[take - 1].CreatedAtSource.ToString("O", CultureInfo.InvariantCulture)).Encode() : null;
             await lease.CommitAsync(ownerCt);
             return new PagedResult<TicketWorkRef>(rows, next, total);
         }, ct), cancellationToken);

@@ -297,7 +297,7 @@ function PlanView({ plan, onHold }: { plan: Plan; onHold?: (record: PlannedErasu
   const table = useTableCardStyles();
   return (
     <>
-      <ScrollTable className={table.inset}>
+      <ScrollTable mobileCards className={table.inset}>
         <Table size="small" className={styles.table} aria-label={t('privacy.case.plan.counts')}>
           <TableHeader>
             <TableRow>
@@ -317,7 +317,7 @@ function PlanView({ plan, onHold }: { plan: Plan; onHold?: (record: PlannedErasu
           </TableBody>
         </Table>
       </ScrollTable>
-      <ScrollTable className={table.inset}>
+      <ScrollTable mobileCards className={table.inset}>
         <Table size="small" className={styles.table} aria-label={t('privacy.case.plan.recordsLabel')}>
           <TableHeader>
             <TableRow>

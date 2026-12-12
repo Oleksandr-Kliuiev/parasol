@@ -50,8 +50,8 @@ public static class ReportsModule
             .RequirePermission(Permissions.ReportsRead);
 
         // FR-RPT-02: what each customer was billed against what they cost us; cost is finance data, hence the permission.
-        app.MapGet("/api/v1/reports/margins", async (int year, int month, int? months, MarginService margins, CancellationToken ct) =>
-                (await margins.GetAsync(year, month, months ?? 1, ct)).ToHttpResult(Results.Ok))
+        app.MapGet("/api/v1/reports/margins", async (int year, int month, int? months, Guid? organizationId, MarginService margins, CancellationToken ct) =>
+                (await margins.GetAsync(year, month, months ?? 1, ct, customer: organizationId)).ToHttpResult(Results.Ok))
             .WithTags("Reports")
             .RequirePermission(Permissions.FinanceCostRead);
 

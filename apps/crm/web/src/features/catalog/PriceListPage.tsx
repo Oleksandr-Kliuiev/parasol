@@ -1,3 +1,4 @@
+import { DraftDialog } from '../../shared/forms/DraftDialog';
 import { useState } from 'react';
 import { useNavigate, useParams } from 'react-router';
 import {
@@ -226,15 +227,9 @@ export function PriceListPage() {
         onClose={() => setEditing(false)}
         existing={{ id: list.id, name: list.name, customerCategory: list.customerCategory, validFrom: list.validFrom, validTo: list.validTo, currency: list.currency, etag: data.etag }}
       />
-      <Dialog open={copying} onOpenChange={(_, d) => !d.open && setCopying(false)}>
-        <DialogSurface><CopyForm list={list} onClose={() => setCopying(false)} /></DialogSurface>
-      </Dialog>
-      <Dialog open={item !== null} onOpenChange={(_, d) => !d.open && setItem(null)}>
-        <DialogSurface>{shownItem !== null && <PriceItemForm list={list} existing={shownItem === 'new' ? null : shownItem} onClose={() => setItem(null)} />}</DialogSurface>
-      </Dialog>
-      <Dialog open={importing} onOpenChange={(_, d) => !d.open && setImporting(false)}>
-        <DialogSurface><PriceSheetForm list={list} onClose={() => setImporting(false)} /></DialogSurface>
-      </Dialog>
+      <DraftDialog open={copying} onDismiss={() => setCopying(false)}><CopyForm list={list} onClose={() => setCopying(false)} /></DraftDialog>
+      <DraftDialog open={item !== null} onDismiss={() => setItem(null)}>{shownItem !== null && <PriceItemForm list={list} existing={shownItem === 'new' ? null : shownItem} onClose={() => setItem(null)} />}</DraftDialog>
+      <DraftDialog open={importing} onDismiss={() => setImporting(false)}><PriceSheetForm list={list} onClose={() => setImporting(false)} /></DraftDialog>
       <Dialog open={confirmDelete} onOpenChange={(_, d) => setConfirmDelete(d.open)}>
         <DialogSurface>
           <DialogBody>
@@ -312,7 +307,7 @@ function CopyForm({ list, onClose }: { list: PriceList; onClose: () => void }) {
           </div>
         </DialogContent>
         <DialogActions>
-          <Button onClick={onClose}>{t('common.cancel')}</Button>
+          <Button data-dismiss-draft="" onClick={onClose}>{t('common.cancel')}</Button>
           <Button appearance="primary" type="submit" disabled={!name.trim() || !validFrom || Number.isNaN(adjustValue) || actions.copy.isPending}>
             {t('catalog.priceLists.copy')}
           </Button>
@@ -410,7 +405,7 @@ function PriceItemForm({ list, existing, onClose }: { list: PriceList; existing:
           </div>
         </DialogContent>
         <DialogActions>
-          <Button onClick={onClose}>{t('common.cancel')}</Button>
+          <Button data-dismiss-draft="" onClick={onClose}>{t('common.cancel')}</Button>
           <Button appearance="primary" type="submit" disabled={invalid || actions.setItem.isPending}>
             {t('common.save')}
           </Button>

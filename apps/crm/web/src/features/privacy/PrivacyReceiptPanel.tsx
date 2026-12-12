@@ -88,7 +88,7 @@ export function ReceiptPanel({ privacyCase }: { privacyCase: PrivacyCase }) {
               <Button
                 onClick={() =>
                   navigate(`/admin/privacy/new?subjectKind=${privacyCase.subjectKind}&subjectId=${privacyCase.subjectId}&kind=Erasure`, {
-                    state: { subjectName: t('privacy.new.samePerson', { number: privacyCase.number }), back: `/admin/privacy/cases/${privacyCase.id}` },
+                    state: { originCase: privacyCase.number, back: `/admin/privacy/cases/${privacyCase.id}` },
                   })
                 }
               >

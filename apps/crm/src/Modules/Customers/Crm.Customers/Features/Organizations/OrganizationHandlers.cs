@@ -16,7 +16,8 @@ public sealed record ListOrganizations(
     OrganizationStatus? Status,
     Guid? AccountManagerId,
     string? Cursor,
-    int? Limit);
+    int? Limit,
+    bool WarningsOnly = false);
 
 public sealed record GetOrganization(Guid Id);
 
@@ -52,10 +53,24 @@ internal static class OrganizationErrors
 internal sealed class ListOrganizationsHandler(CustomersDbContext db, IUserDirectory users)
     : IQueryHandler<ListOrganizations, PagedResult<OrganizationListItem>>
 {
+    public async Task<IReadOnlyDictionary<string, int>> CountsAsync(string? search, Guid? manager, CancellationToken ct)
+    {
+        var counts = await db.Organizations.AsNoTracking().ApplyFilters(search, null, manager)
+            .GroupBy(o => o.Status).Select(g => new { Status = g.Key, Count = g.Count() })
+            .ToDictionaryAsync(g => g.Status, g => g.Count, ct);
+        return Enum.GetValues<OrganizationStatus>().ToDictionary(status => status.ToString(), status => counts.GetValueOrDefault(status));
+    }
+
     public async Task<PagedResult<OrganizationListItem>> HandleAsync(ListOrganizations query, CancellationToken cancellationToken)
     {
         var limit = KeysetCursor.ClampLimit(query.Limit);
         var organizations = db.Organizations.AsNoTracking().ApplyFilters(query.Search, query.Status, query.AccountManagerId);
+        if (query.WarningsOnly)
+        {
+            organizations = organizations.Where(o => o.RegistryStatus == BrregStatus.Bankrupt || o.RegistryStatus == BrregStatus.UnderDissolution
+                || o.RegistryStatus == BrregStatus.Deleted || o.RegistryStatus == BrregStatus.NotFound);
+        }
+
         // How many the filter matches, counted before the page (DEV-12): the list's status filters show it.
         var total = await organizations.CountAsync(cancellationToken);
 

@@ -6,7 +6,6 @@ import {
   DialogActions,
   DialogBody,
   DialogContent,
-  DialogSurface,
   DialogTitle,
   Menu,
   MenuItem,
@@ -27,7 +26,7 @@ import {
   tokens,
   useRestoreFocusTarget,
 } from '@fluentui/react-components';
-import { Dialog } from '../../shared/components/Dialog';
+import { DraftDialog } from '../../shared/forms/DraftDialog';
 import {
   Add20Regular, Box16Regular, CalendarLtr16Regular, Delete20Regular, Edit20Regular, HourglassHalf16Regular, Money16Regular, MoreHorizontal20Regular,
   Note16Regular, Receipt16Regular, TextBulletListLtr16Regular, TextBulletListLtr24Regular,
@@ -243,8 +242,7 @@ export function ContractDetailPage() {
         </div>
       )}
 
-      <Dialog open={dialog !== null} onOpenChange={(_, d) => !d.open && close()}>
-        <DialogSurface>
+      <DraftDialog open={dialog !== null} onDismiss={() => close()}>
           {shown?.kind === 'line' && <LineForm contract={c} onClose={close} />}
           {shown?.kind === 'revise' && <ReviseLineForm contract={c} line={shown.line} onClose={close} />}
           {shown?.kind === 'notice' && <DateActionForm contract={c} kind="notice" onClose={close} />}
@@ -256,15 +254,14 @@ export function ContractDetailPage() {
               <DialogTitle>{t('contracts.deleteTitle', { number: c.number })}</DialogTitle>
               <DialogContent>{t('contracts.deleteBody')}</DialogContent>
               <DialogActions>
-                <Button onClick={close}>{t('common.cancel')}</Button>
+                <Button data-dismiss-draft="" onClick={close}>{t('common.cancel')}</Button>
                 <Button appearance="primary" onClick={() => void remove()}>
                   {t('common.delete')}
                 </Button>
               </DialogActions>
             </DialogBody>
           )}
-        </DialogSurface>
-      </Dialog>
+        </DraftDialog>
     </>
   );
 }

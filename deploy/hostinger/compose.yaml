@@ -47,6 +47,7 @@ services:
       - '${STATE_DIR}/config/oidc.pfx:/run/secrets/oidc.pfx:ro'
       - '${STATE_DIR}/data/documents:/var/lib/parasol/documents'
       - '${STATE_DIR}/data/keyring:/var/lib/parasol/keyring'
+      - time-mcp-runtime:/run/parasol-time
     networks: [front, backend, egress]
     depends_on:
       sql: {condition: service_healthy}
@@ -65,6 +66,7 @@ services:
       - '${STATE_DIR}/config/worker.json:/run/secrets/app.json:ro'
       - '${STATE_DIR}/config/oidc.pfx:/run/secrets/oidc.pfx:ro'
       - '${STATE_DIR}/data/documents:/var/lib/parasol/documents'
+      - time-mcp-runtime:/run/parasol-time
     networks: [backend, egress]
     depends_on:
       sql: {condition: service_healthy}
@@ -121,3 +123,10 @@ networks:
   egress: {internal: '${ISOLATED:-false}'}
 volumes:
   sql-data:
+  # A local socket for the optional employee review. Shared only by web and worker, never backed up.
+  time-mcp-runtime:
+    driver: local
+    driver_opts:
+      type: tmpfs
+      device: tmpfs
+      o: 'uid=1654,gid=1654,mode=0700,size=1m'

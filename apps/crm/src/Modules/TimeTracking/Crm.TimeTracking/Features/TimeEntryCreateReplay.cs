@@ -12,6 +12,11 @@ internal sealed partial class TimeEntryService
     private TimeTrackingDbContext CreateWriteContext() => new(new DbContextOptionsBuilder<TimeTrackingDbContext>(dbOptions)
         .UseSqlServer(sql => sql.ExecutionStrategy(d => new NonRetryingExecutionStrategy(d))).Options);
 
+    // A receipt outlives the editable row. Never disclose another author's receipt or the old entry contents.
+    public Task<bool> WasAcceptedAsync(Guid requestId, CancellationToken ct) =>
+        db.TimeEntryCreateReceipts.AsNoTracking().AnyAsync(
+            r => r.ClientRequestId == requestId && r.RequestedBy == currentUser.UserId, ct);
+
     private async Task<Result<TimeEntryDto>?> FindCreateReplayAsync(Guid requestId, string intentHash, CancellationToken ct)
     {
         // Receipt facts never change. This check holds no work/customer lease and is deliberately before live source

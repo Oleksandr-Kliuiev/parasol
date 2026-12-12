@@ -34,7 +34,9 @@ public sealed record ReconciliationRow(
     decimal MarginPct,
     int MicrosoftLines,
     bool NotBilled,
-    IReadOnlyList<string> OffersWithoutRevenue);
+    IReadOnlyList<string> OffersWithoutRevenue,
+    decimal? MicrosoftQuantity,
+    decimal? BilledQuantity);
 
 public sealed record ReconciliationReport(
     DateOnly PeriodStart,
@@ -131,6 +133,7 @@ internal sealed class LicenseUsageService(
             .ToList();
         var names = await customers.GetOrganizationNamesAsync(organizationIds, ct);
         var revenueByOrganization = revenue.GroupBy(r => r.OrganizationId).ToDictionary(g => g.Key, g => g.Sum(r => r.Amount));
+        var quantities = revenue.GroupBy(r => r.OrganizationId).ToDictionary(g => g.Key, g => g.Sum(r => r.Quantity));
 
         var rows = new List<ReconciliationRow>();
         foreach (var group in costLines.GroupBy(l => l.OrganizationId))
@@ -151,7 +154,11 @@ internal sealed class LicenseUsageService(
                 billed == 0 ? 0 : decimal.Round((billed - cost) / billed * 100m, 1),
                 group.Count(),
                 billed == 0 && cost > 0,
-                offersWithoutRevenue));
+                offersWithoutRevenue,
+                // Split periods, annual charges and credits cannot be read as a monthly seat count.
+                group.All(l => l.PeriodStart == periodStart && l.PeriodEnd == periodEnd && l.Quantity >= 0 && l.Total >= 0)
+                    ? group.Sum(l => l.Quantity) : null,
+                group.Key is { } linked ? quantities.GetValueOrDefault(linked) : null));
         }
 
         // Customers billed for licences without a Microsoft cost line are listed too; that is the other half of a mismatch.
@@ -164,7 +171,7 @@ internal sealed class LicenseUsageService(
 
             rows.Add(new ReconciliationRow(
                 organizationId, names.GetValueOrDefault(organizationId, "—"), 0m, decimal.Round(amount, 2),
-                decimal.Round(amount, 2), 100m, 0, false, []));
+                decimal.Round(amount, 2), 100m, 0, false, [], null, quantities[organizationId]));
         }
 
         var currency = costLines.Select(l => l.Currency).FirstOrDefault() ?? "NOK";

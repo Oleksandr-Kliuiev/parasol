@@ -58,9 +58,9 @@ public class AnalyticsApiTests(CrmWebFactory factory)
         (await admin.PostAsync($"/api/v1/contracts/{contractId}/activate", null)).StatusCode.ShouldBe(HttpStatusCode.OK);
 
         // Friday 16:30 → Monday 09:15 is 75 minutes of 8×5 support time: inside the two-hour P2 target.
-        var friday = new DateTimeOffset(new DateTime(2026, 9, 25, 16, 30, 0), TimeSpan.Zero);
+        var friday = new DateTimeOffset(new DateTime(2026, 9, 25, 16, 30, 0), TimeSpan.FromHours(2));
         // Wednesday 09:00 → 11:00 is two hours: past the one-hour P1 target.
-        var wednesday = new DateTimeOffset(new DateTime(2026, 9, 23, 9, 0, 0), TimeSpan.Zero);
+        var wednesday = new DateTimeOffset(new DateTime(2026, 9, 23, 9, 0, 0), TimeSpan.FromHours(2));
         var ticketBase = TestData.AteraIds(2);
         await factory.RunJobAsync<IServiceApi>(api => api.UpsertTicketsAsync(
             [
@@ -88,7 +88,7 @@ public class AnalyticsApiTests(CrmWebFactory factory)
 
         // The weekend ticket only spends 75 minutes inside 8×5 support hours (BR-SRV-05).
         var weekend = await admin.GetFromJsonAsync<JsonElement>($"{Service}/sla-report?year=2026&month=9&organizationId={organizationId}");
-        weekend.GetProperty("organizations").EnumerateArray().Single().GetProperty("medianResponseMinutes").GetInt32().ShouldBeGreaterThan(0);
+        weekend.GetProperty("organizations").EnumerateArray().Single().GetProperty("medianResponseMinutes").GetDecimal().ShouldBe(97.5m);
 
         // A technician may read the report; the numbers are not money.
         var technician = factory.ClientAs(CrmRoles.Technician, userKey: "sla-technician");
@@ -138,6 +138,13 @@ public class AnalyticsApiTests(CrmWebFactory factory)
         row.GetProperty("licenseCost").GetDecimal().ShouldBe(0m);
         row.GetProperty("margin").GetDecimal().ShouldBe(10_000m);
         report.GetProperty("hourlyCost").GetDecimal().ShouldBeGreaterThan(0m);
+        var scopedUrl = $"{Reports}/margins?year={period.Year}&month={period.Month}&organizationId=";
+        var scoped = await finance.GetFromJsonAsync<JsonElement>(scopedUrl + organizationId);
+        scoped.GetProperty("rows").GetArrayLength().ShouldBe(1);
+        scoped.GetProperty("revenue").GetDecimal().ShouldBe(10_000m);
+        var none = await finance.GetFromJsonAsync<JsonElement>(scopedUrl + Guid.NewGuid());
+        none.GetProperty("rows").GetArrayLength().ShouldBe(0);
+        none.GetProperty("revenue").GetDecimal().ShouldBe(0m);
 
         // FR-RPT-03: the same numbers as a table Power BI can read.
         var datasets = await finance.GetFromJsonAsync<JsonElement>($"{Reports}/mart");
@@ -153,6 +160,7 @@ public class AnalyticsApiTests(CrmWebFactory factory)
 
         // Cost is finance data: sales sees neither the margins nor the mart.
         var sales = factory.ClientAs(CrmRoles.Sales, userKey: "margin-sales");
+        (await sales.GetAsync(scopedUrl + organizationId)).StatusCode.ShouldBe(HttpStatusCode.Forbidden);
         (await sales.GetAsync($"{Reports}/margins?year={period.Year}&month={period.Month}")).StatusCode.ShouldBe(HttpStatusCode.Forbidden);
         (await sales.GetAsync($"{Reports}/mart/organizations")).StatusCode.ShouldBe(HttpStatusCode.Forbidden);
     }

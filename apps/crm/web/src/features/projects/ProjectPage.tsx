@@ -3,7 +3,6 @@ import { useNavigate, useParams } from 'react-router';
 import {
   Badge,
   Button,
-  DialogSurface,
   Menu,
   MenuItem,
   MenuList,
@@ -14,7 +13,7 @@ import {
   makeStyles,
   useRestoreFocusTarget,
 } from '@fluentui/react-components';
-import { Dialog } from '../../shared/components/Dialog';
+import { DraftDialog } from '../../shared/forms/DraftDialog';
 import { CheckmarkCircle16Regular, Clock16Regular, Delete20Regular, Edit20Regular, Money16Regular, MoreHorizontal20Regular, Receipt16Regular, Timer16Regular } from '@fluentui/react-icons';
 import { StatGrid, StatTile } from '../../shared/components/KpiTile';
 import { ProjectTeam } from './ProjectTeamPanel';
@@ -211,19 +210,13 @@ export function ProjectPage() {
         />
       </div>
 
-      <Dialog open={editing} onOpenChange={(_, d) => !d.open && setEditing(false)}>
-        <DialogSurface><ProjectDialog project={project} onClose={() => setEditing(false)} /></DialogSurface>
-      </Dialog>
-      <Dialog open={phase !== null} onOpenChange={(_, d) => !d.open && setPhase(null)}>
-        <DialogSurface>
+      <DraftDialog open={editing} onDismiss={() => setEditing(false)}><ProjectDialog project={project} onClose={() => setEditing(false)} /></DraftDialog>
+      <DraftDialog open={phase !== null} onDismiss={() => setPhase(null)}>
           {shownPhase !== null && <PhaseForm project={project} phase={shownPhase === 'new' ? undefined : shownPhase} onClose={() => setPhase(null)} />}
-        </DialogSurface>
-      </Dialog>
-      <Dialog open={task !== null} onOpenChange={(_, d) => !d.open && setTask(null)}>
-        <DialogSurface>
+        </DraftDialog>
+      <DraftDialog open={task !== null} onDismiss={() => setTask(null)}>
           {shownTask !== null && <TaskForm projectId={project.id} phaseId={shownTask.phaseId} task={shownTask.task} onClose={() => setTask(null)} />}
-        </DialogSurface>
-      </Dialog>
+        </DraftDialog>
     </>
   );
 }

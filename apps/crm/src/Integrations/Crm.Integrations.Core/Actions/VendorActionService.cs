@@ -390,7 +390,8 @@ public sealed class VendorActionService(
     /// <summary>The kind's own permission; an action of a kind no longer registered is left to the integrations administrators.</summary>
     private bool MayChange(VendorAction action) =>
         Find(action.System, action.Kind, action.TargetType) is { } handler
-            ? user.HasPermission(handler.Permission)
+            ? user.HasPermission(handler.Permission) && (!handler.OwnerOnly || user.UserId == action.RequestedBy ||
+                user.HasPermission(Crm.Authorization.Permissions.IntegrationsManage))
             : user.HasPermission(Crm.Authorization.Permissions.IntegrationsManage);
 
     private VendorActionSwitches? Switches(string system) => gates.SingleOrDefault(g => g.System == system)?.Read();

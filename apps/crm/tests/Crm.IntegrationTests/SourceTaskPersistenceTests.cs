@@ -60,14 +60,17 @@ public sealed class SourceTaskPersistenceTests(CrmWebFactory factory)
             services.AddDbContext<ActivitiesDbContext>(o => o.AddInterceptors(pause));
             services.AddDbContext<CustomersDbContext>(o => o.AddInterceptors(update));
         });
-        var pendingTask = Create(host, new(source, sourceOrganization, employee, null, ActivityPriority.Normal, Subject));
-        await pause.Entered.Task.WaitAsync(TimeSpan.FromSeconds(5));
         using var client = host.CreateClient(); client.DefaultRequestHeaders.Add(TestAuthHandler.RolesHeader, CrmRoles.Management);
         client.DefaultRequestHeaders.Add(TestAuthHandler.UserHeader, "source-task-merge-" + Guid.NewGuid().ToString("N"));
         client.DefaultRequestHeaders.Add("X-CSRF", "1");
-        var pendingMerge = client.PostAsJsonAsync($"/api/v1/customers/organizations/{targetOrganization}/merge", new { sourceOrganizationId = sourceOrganization });
+        // Start the host and provision the merge actor before holding any database lock.
+        await client.UserIdAsync();
+        var pendingTask = Create(host, new(source, sourceOrganization, employee, null, ActivityPriority.Normal, Subject));
+        Task<HttpResponseMessage> pendingMerge;
         try
         {
+            await pause.Entered.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            pendingMerge = client.PostAsJsonAsync($"/api/v1/customers/organizations/{targetOrganization}/merge", new { sourceOrganizationId = sourceOrganization });
             var progress = await Task.WhenAny(update.Entered.Task, pendingMerge).WaitAsync(TimeSpan.FromSeconds(5));
             if (progress == pendingMerge)
             {

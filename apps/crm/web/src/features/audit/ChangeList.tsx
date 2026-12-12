@@ -72,6 +72,15 @@ const isDiff = (value: unknown): value is { old?: unknown; new?: unknown } =>
   typeof value === 'object' && value !== null && !Array.isArray(value) && ('new' in value || 'old' in value);
 
 /** Field changes ("old → new") for edits; plain details (export filters, job ids…) for other audited actions. */
+export function ChangeDetails({ changes, entityType }: { changes: AuditEntry['changes']; entityType?: string }) {
+  const { t } = useTranslation();
+  if (!changes || typeof changes !== 'object' || !Object.keys(changes).length) return null;
+  return <details>
+    <summary style={{ minHeight: 28, cursor: 'pointer' }}>{t('audit.columns.changes')} · {Object.keys(changes).length}</summary>
+    <ChangeList changes={changes} entityType={entityType} />
+  </details>;
+}
+
 export function ChangeList({ changes, entityType }: { changes: AuditEntry['changes']; entityType?: string }) {
   const styles = useStyles();
   const { t, i18n } = useTranslation();

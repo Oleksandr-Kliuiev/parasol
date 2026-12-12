@@ -1,3 +1,5 @@
+import { useQuery } from '@tanstack/react-query';
+import { api } from '../../api/client';
 import { useState } from 'react';
 import { useLocation, useNavigate, useSearchParams } from 'react-router';
 import { Button, Field, Input, Radio, RadioGroup, Select, Textarea, makeStyles } from '@fluentui/react-components';
@@ -50,15 +52,31 @@ export function NewPrivacyCasePage() {
 
   const subjectKind = params.get('subjectKind') as DataSubjectKind | null;
   const subjectId = params.get('subjectId') ?? '';
-  const state = location.state as { subjectName?: string; back?: string } | null;
-  const subjectName = state?.subjectName;
+  const state = location.state as { subjectId?: string; subjectKind?: string; subjectName?: string; originCase?: string; organization?: string; back?: string } | null;
+  const selected = state?.subjectId === subjectId && state.subjectKind === subjectKind ? state : null;
+  const readContact = useCan(Permissions.customersRead);
+  const lookup = useQuery({
+    queryKey: ['privacy-subject', subjectId],
+    enabled: allowed && readContact && subjectKind === 'Contact' && guid.test(subjectId) && !selected?.subjectName,
+    retry: false, gcTime: 0,
+    queryFn: async ({ signal }) => {
+      const { data } = await api.get<{ id: string; firstName: string; lastName: string;
+        affiliations?: { isActive: boolean; organizationName: string }[] }>('/api/v1/customers/contacts/' + subjectId, signal);
+      if (data.id !== subjectId) return null;
+      return { name: [data.firstName, data.lastName].filter(Boolean).join(' ').trim(),
+        organization: data.affiliations?.find(link => link.isActive)?.organizationName };
+    },
+  });
+  const subjectName = selected?.subjectName?.trim() || lookup.data?.name;
+  const organization = selected?.organization ?? lookup.data?.organization;
   if (!allowed) return <ForbiddenPage />;
   // Reached without a person (a bookmark, a typed address): say where a request starts instead of "page not found".
-  if (!subjectKind || !subjectKinds.includes(subjectKind) || !guid.test(subjectId)) return (
+  if (lookup.isLoading) return <p role="status">{t('common.loading')}</p>;
+  if (!subjectName || !subjectKind || !subjectKinds.includes(subjectKind) || !guid.test(subjectId)) return (
     <>
       <PageHeader title={t('privacy.new.title')} back={{ to: '/admin/privacy', label: t('privacy.title') }} />
       <Panel className={styles.panel}>
-        <EmptyState icon={<PersonInfo24Regular />} title={t('privacy.new.pickSubjectTitle')} message={t('privacy.new.pickSubject')}
+        <EmptyState icon={<PersonInfo24Regular />} title={t('privacy.new.pickSubjectTitle')} message={guid.test(subjectId) ? t('portal.reselectSubject') : t('privacy.new.pickSubject')}
           action={<span className={styles.startLinks}>
             <AppLink to="/organizations">{t('privacy.new.startFromContact')}</AppLink>
             <AppLink to="/sales/leads">{t('privacy.new.startFromLead')}</AppLink>
@@ -95,7 +113,9 @@ export function NewPrivacyCasePage() {
           }}
         >
           <div className={styles.subject}>
-            <PersonCell name={subjectName ?? t('privacy.new.subjectUnnamed')} />
+            <PersonCell name={subjectName} />
+            {state?.originCase && <span>{t('privacy.new.samePerson', { number: state.originCase })}</span>}
+            {organization && <span>{organization}</span>}
           </div>
           <Field label={t('privacy.new.kind')} required>
             <RadioGroup value={kind} onChange={(_, d) => setKind(d.value as PrivacyCaseKind)}>

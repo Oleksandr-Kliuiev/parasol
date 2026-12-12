@@ -18,7 +18,7 @@ export function OrganizationPicker({ value, onChange, id, disabled }: { value: R
       (await api.get<PagedResult<OrganizationListItem>>(`/api/v1/customers/organizations${query({ search: term, limit: 20 })}`, signal)).data,
     staleTime: 30_000,
   });
-  const options = [...(value && !data?.items.some((o) => o.id === value.id) ? [{ id: value.id, name: value.name }] : []), ...(data?.items ?? [])];
+  const options = [...(value && !data?.items?.some((o) => o.id === value.id) ? [{ id: value.id, name: value.name }] : []), ...(data?.items ?? [])];
 
   return (
     <Combobox

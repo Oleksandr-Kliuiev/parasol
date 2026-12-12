@@ -1,0 +1,12 @@
+[Unit]
+Description=Check Parasoll host, running applications and recovery evidence
+After=docker.service
+
+[Service]
+Type=oneshot
+User=root
+UMask=0077
+ExecStart=/usr/bin/python3 -B /opt/parasol/deploy/hostinger/watch.py --state /srv/parasol
+TimeoutStartSec=60
+SuccessExitStatus=2
+NoNewPrivileges=true

@@ -123,9 +123,10 @@ export default defineConfig({
   timeout: 60_000,
   expect: { timeout: 15_000 },
   fullyParallel: false,
-  workers: process.env.CI ? 2 : 3,
-  // A retry collects a trace of the failure; a test that only passes on its retry still fails the run.
-  retries: process.env.CI ? 1 : 0,
+  // One shared CRM instance and database. Monitoring pauses PowerOffice globally while billing
+  // requires it to send. Independent files and browser projects must not race on that switch.
+  workers: 1,
+  retries: 0,
   failOnFlakyTests: true,
   reporter: process.env.CI ? [['github'], ['html', { open: 'never' }]] : [['list']],
   use: {

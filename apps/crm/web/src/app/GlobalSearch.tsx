@@ -195,7 +195,7 @@ export function GlobalSearch({ inline = false, onDone, onClose, typeAhead }: { i
       .filter((hit) => typed.length === 0 || hit.title.toLocaleLowerCase(i18n.language).includes(typed))
       .slice(0, typed.length === 0 ? 4 : MAX_COMMANDS);
   }, [navGroups, typed, t, i18n.language, inline]);
-  const found = useMemo(() => (term.length >= 2 ? (data?.groups ?? []) : []), [data, term]);
+  const found = useMemo(() => (term.length >= 2 && term === typedText && !isPlaceholderData ? (data?.groups ?? []) : []), [data, term, typedText, isPlaceholderData]);
   const groups = useMemo(() => [...(commands.length > 0 ? [{ group: 'commands', items: commands, more: false }] : []), ...found], [commands, found]);
   const items = useMemo(() => groups.flatMap((g) => g.items.map((item) => ({ ...item, group: g.group }))), [groups]);
   // Where each group starts in the list of options, for Page Up and Page Down and the group buttons.
@@ -314,6 +314,10 @@ export function GlobalSearch({ inline = false, onDone, onClose, typeAhead }: { i
   // Rows a newer search has not answered yet stay in place, so a click still lands where it was aimed; the list says it is busy.
   const stale = isPlaceholderData && isFetching;
   // The groups the search found, as buttons under the field once there are two or more of them.
+  const example = [user.permissions.includes('customers.read') && t('nav.organizations'),
+    user.permissions.includes('service.read') && t('portal.ticketExample'), t('portal.sectionExample')].filter(Boolean).join(' · ');
+  const hint = items[current] ? t('portal.enterAction', { action: t('portal.openMatch', { name: items[current].title }) })
+    : typedText ? t('search.enterHint') : example;
   const jumps = inline && found.length > 1 ? found.map((group) => ({ group, start: starts[groups.indexOf(group)] ?? 0 })) : [];
   let index = -1;
 
@@ -476,7 +480,7 @@ export function GlobalSearch({ inline = false, onDone, onClose, typeAhead }: { i
           )}
           {list}
           {empty}
-          <div className={styles.inlineFooter}>{t('search.enterHint')}</div>
+          <div className={styles.inlineFooter}>{hint}</div>
         </>
       ) : (
         (failure || list || empty) && (
@@ -486,7 +490,7 @@ export function GlobalSearch({ inline = false, onDone, onClose, typeAhead }: { i
             {empty}
             {showList && (
               <div className={styles.footer}>
-                <Text size={200}>{t('search.enterHint')}</Text>
+                <Text size={200}>{hint}</Text>
               </div>
             )}
           </div>

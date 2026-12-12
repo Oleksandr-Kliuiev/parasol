@@ -159,9 +159,9 @@ public sealed class Quote : AuditableEntity, IErasable
     /// <summary>A document exists from the moment the quote is releasable; drafts and quotes awaiting approval have none (BR-SAL-05).</summary>
     public bool HasDocument => Status is not (QuoteStatus.Draft or QuoteStatus.PendingApproval or QuoteStatus.Cancelled);
 
-    public static Result<Quote> Create(string number, QuoteHeader header, DateOnly today)
+    public static Result<Quote> Create(string number, QuoteHeader header, DateOnly today, Guid? id = null)
     {
-        var quote = new Quote { Number = number, VersionNo = 1, IssuedOn = today, Status = QuoteStatus.Draft };
+        var quote = new Quote { Id = id ?? SequentialId.New(), Number = number, VersionNo = 1, IssuedOn = today, Status = QuoteStatus.Draft };
         quote.RootId = quote.Id;
         var applied = quote.Apply(header, today);
         return applied.IsSuccess ? quote : applied.Error!;

@@ -149,6 +149,7 @@ test('a distributor file is previewed before the subscriptions are imported', as
   await again.getByRole('button', { name: 'Preview' }).click();
   await expect(again.getByText('Would create 0, update 0 and leave 2 subscriptions unchanged.')).toBeVisible();
   await again.getByRole('button', { name: 'Cancel' }).click();
+  await page.getByRole('button', { name: 'Discard', exact: true }).click();
 
   await page.goto(`/organizations/${organization.id}?tab=licenses`);
   await expect(page.getByText('Microsoft 365 Business Standard')).toBeVisible();

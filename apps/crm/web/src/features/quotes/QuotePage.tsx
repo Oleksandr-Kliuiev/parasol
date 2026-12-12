@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useImperativeHandle, useRef, useState, type Ref } from 'react';
 import { useNavigate, useParams, useSearchParams } from 'react-router';
 import {
   Button,
@@ -27,18 +27,23 @@ import { DetailList, Panel } from '../../shared/components/Panel';
 import { UserPicker } from '../../shared/components/UserPicker';
 import { useNotify } from '../../shared/components/useNotify';
 import { errorMessage } from '../../shared/utils/errors';
-import { blankToNull, formatDate, formatMoney, parseDecimal } from '../../shared/utils/format';
+import { blankToNull, formatDate, formatMoney } from '../../shared/utils/format';
 import { NotFoundPage } from '../errors/NotFoundPage';
 import { OrganizationPicker } from '../contracts/OrganizationPicker';
 import { useOrganizationContacts, useQuote, useQuoteActions, useQuoteTemplates, quotePdfUrl } from './api';
 import { QuoteLinesEditor, QuoteLinesTable } from './QuoteLines';
-import { emptyLine, lineAmount, toDraft, type LineDraft, pricedOnSave } from './lineDraft';
+import { lineAmount, lineIssue, pricedOnSave, usedLine } from './lineDraft';
 import { QuoteStatusBadge } from './shared';
-import type { Quote, QuoteRequest } from './types';
+import type { Quote } from './types';
+import { emptyForm, formOf, requestOf, type FormState } from './quoteForm';
+import { UnsavedChangesDialog } from '../../shared/forms/UnsavedChangesDialog';
+import { useUnsavedChanges } from '../../shared/forms/useUnsavedChanges';
+import { useQuoteReceipt } from './useQuoteReceipt';
 import { ReasonDialog, SendQuoteDialog, TransferQuoteDialog } from './QuoteDialogs';
 import { QuoteHistoryPanel } from './QuoteHistoryPanel';
 
 const useStyles = makeStyles({
+  mobileSave: { display: 'none', '@media (max-width: 760px)': { display: 'grid', gap: '8px' } },
   stack: { display: 'flex', flexDirection: 'column', gap: '16px' },
   grid: { display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(280px, 100%), 1fr))', gap: '16px', alignItems: 'start' },
   editGrid: {
@@ -62,88 +67,6 @@ const useStyles = makeStyles({
   message: { marginBottom: '12px' },
 });
 
-interface FormState {
-  organization: { id: string; name: string } | null;
-  contactId: string;
-  title: string;
-  ownerId: string | null;
-  ownerName: string | null;
-  language: string;
-  validUntil: string;
-  termMonths: string;
-  templateId: string;
-  introText: string;
-  termsText: string;
-  customerReference: string;
-  lines: LineDraft[];
-}
-
-function emptyForm(organization: { id: string; name: string } | null): FormState {
-  return {
-    organization,
-    contactId: '',
-    title: '',
-    ownerId: null,
-    ownerName: null,
-    language: 'nb',
-    validUntil: '',
-    termMonths: '12',
-    templateId: '',
-    introText: '',
-    termsText: '',
-    customerReference: '',
-    lines: [emptyLine()],
-  };
-}
-
-function formOf(quote: Quote): FormState {
-  return {
-    organization: { id: quote.organization.id, name: quote.organization.name },
-    contactId: quote.contactId ?? '',
-    title: quote.title,
-    ownerId: quote.owner?.id ?? null,
-    ownerName: quote.owner?.name ?? null,
-    language: quote.language,
-    validUntil: quote.validUntil,
-    termMonths: String(quote.termMonths),
-    templateId: '',
-    introText: quote.introText ?? '',
-    termsText: quote.termsText ?? '',
-    customerReference: quote.customerReference ?? '',
-    lines: quote.lines.map(toDraft),
-  };
-}
-
-function requestOf(form: FormState, opportunityId: string | null): QuoteRequest {
-  return {
-    organizationId: form.organization?.id ?? '',
-    contactId: form.contactId === '' ? null : form.contactId,
-    opportunityId,
-    title: form.title.trim(),
-    ownerId: form.ownerId,
-    language: form.language,
-    validUntil: form.validUntil === '' ? null : form.validUntil,
-    termMonths: Number(form.termMonths) || 0,
-    templateId: form.templateId === '' ? null : form.templateId,
-    introText: blankToNull(form.introText),
-    termsText: blankToNull(form.termsText),
-    customerReference: blankToNull(form.customerReference),
-    lines: form.lines
-      .filter((line) => line.name.trim() !== '' || line.productId)
-      .map((line) => ({
-        productId: line.productId,
-        sku: line.sku,
-        name: line.name.trim() || line.product?.name || '',
-        description: blankToNull(line.description),
-        quantity: parseDecimal(line.quantity) ?? 0,
-        unitPrice: line.unitPrice.trim() === '' ? null : (parseDecimal(line.unitPrice) ?? 0),
-        discountPct: parseDecimal(line.discountPct) ?? 0,
-        recurrence: line.recurrence,
-        vatRate: line.vatRate,
-      })),
-  };
-}
-
 /** Loads the quote, then hands it to the editor keyed by version, so the form starts from the version it edits. */
 export function QuotePage() {
   const { t } = useTranslation();
@@ -151,13 +74,20 @@ export function QuotePage() {
   const { data: quote, error, isPending, refetch } = useQuote(id);
 
   if (id !== undefined && isPending) return <Spinner label={t('common.loading')} />;
-  if (error instanceof ApiError && error.status === 404) return <NotFoundPage />;
-  if (id !== undefined && (error || !quote)) return <ErrorState error={error} onRetry={() => void refetch()} />;
+  if (!quote && error instanceof ApiError && error.status === 404) return <NotFoundPage />;
+  if (id !== undefined && !quote) return <ErrorState error={error} onRetry={() => void refetch()} />;
 
   return <QuoteEditor key={quote?.id ?? 'new'} quote={quote ?? null} />;
 }
 
-function QuoteEditor({ quote }: { quote: Quote | null }) {
+// Register only while editing. A separate dialog (e.g. Send) owns Back when the page is clean.
+function QuoteGuard({ release }: { release: Ref<() => void> }) {
+  const { blocker, markSaved } = useUnsavedChanges(true);
+  useImperativeHandle(release, () => markSaved, [markSaved]);
+  return <UnsavedChangesDialog blocker={blocker} />;
+}
+
+function QuoteEditor({ quote: latest }: { quote: Quote | null }) {
   const styles = useStyles();
   const { t } = useTranslation();
   const [params] = useSearchParams();
@@ -169,15 +99,21 @@ function QuoteEditor({ quote }: { quote: Quote | null }) {
   const user = useCurrentUser();
   // DEV-09: limited to the quotes they own, a user keeps them their own; handing one over is the transfer below.
   const ownQuotesOnly = !user.recordScope.allQuotes;
+  const [draft, setDraft] = useState<{ base: Quote | null; form: FormState } | null>(null);
+  const quote = draft?.base ?? latest;
   const isNew = quote === null;
+  const receipt = useQuoteReceipt(isNew);
+  const [initial] = useState(() => emptyForm(params.get('organizationId')
+    ? { id: params.get('organizationId')!, name: params.get('organizationName') ?? '' } : null));
+  const original = quote ? formOf(quote) : initial;
+  const form = draft?.form ?? original;
+  const dirty = draft !== null;
+  const markSaved = useRef<(() => void) | null>(null);
+  const setForm = (value: FormState) => setDraft(JSON.stringify(value) === JSON.stringify(original) ? null : { base: quote, form: value });
+  const stale = dirty && quote?.etag !== latest?.etag;
   const isCurrentVersion = quote !== null && quote.versions.every((version) => version.versionNo <= quote.versionNo);
   const actions = useQuoteActions(quote?.id);
   const templates = useQuoteTemplates();
-  const [form, setForm] = useState<FormState>(() =>
-    quote
-      ? formOf(quote)
-      : emptyForm(params.get('organizationId') ? { id: params.get('organizationId')!, name: params.get('organizationName') ?? '' } : null),
-  );
   const [dialog, setDialog] = useState<'send' | 'reject' | 'decline' | 'transfer' | null>(null);
   const contacts = useOrganizationContacts(form.organization?.id);
   const restoreFocusTarget = useRestoreFocusTarget();
@@ -185,11 +121,19 @@ function QuoteEditor({ quote }: { quote: Quote | null }) {
   const editable = canWrite && (isNew || Boolean(quote?.isEditable));
   // DEV-08: a released version cannot be downloaded or sent until its document is stored.
   const documentPreparing = quote?.documents.at(-1)?.status === 'Preparing';
-  const monthly = form.lines.filter((line) => line.recurrence === 'Monthly').reduce((sum, line) => sum + lineAmount(line), 0);
-  const oneTime = form.lines.filter((line) => line.recurrence === 'OneTime').reduce((sum, line) => sum + lineAmount(line), 0);
-  const term = Number(form.termMonths) || 0;
+  const busy = actions.create.isPending || actions.update.isPending || actions.submit.isPending || actions.approve.isPending;
+  const lines = form.lines.filter(usedLine);
+  const invalid = lines.some(lineIssue);
+  const monthly = lines.filter((line) => line.recurrence === 'Monthly').reduce((sum, line) => sum + lineAmount(line), 0);
+  const oneTime = lines.filter((line) => line.recurrence === 'OneTime').reduce((sum, line) => sum + lineAmount(line), 0);
+  const term = Number(form.termMonths);
+  const invalidTerm = !Number.isInteger(term) || term < 0 || term > 120;
+  const amountDiffers = quote && canSeeMoney && !dirty && (
+    (quote.monthlyExVat != null && Math.abs(monthly - quote.monthlyExVat) > 0.005) ||
+    (quote.oneTimeExVat != null && Math.abs(oneTime - quote.oneTimeExVat) > 0.005)
+  );
   // Lines the price list prices on saving are not in the sums yet: the figures say so instead of counting them as zero.
-  const unpriced = form.lines.filter(pricedOnSave).length;
+  const unpriced = lines.filter(pricedOnSave).length;
 
   const run = async (label: string, action: () => Promise<unknown>) => {
     try {
@@ -197,32 +141,60 @@ function QuoteEditor({ quote }: { quote: Quote | null }) {
       notify(label);
       return true;
     } catch (e) {
+      if (e instanceof ApiError && e.status === 412) void actions.refresh();
       notify(t('errors.generic'), 'error', errorMessage(e, t));
       return false;
     }
   };
 
+  const openCreated = (id: string) => {
+    receipt.separate();
+    markSaved.current?.();
+    navigate('/quotes/' + id, { replace: true });
+  };
+
   const save = async () => {
+    if (busy || stale || receipt.blocked) return;
+    if (invalidTerm) {
+      document.getElementById('quote-months')?.focus();
+      return;
+    }
+    if (invalid) {
+      const field = document.querySelector<HTMLElement>('[data-quote-lines] [aria-invalid=true]');
+      field?.scrollIntoView({ block: 'center' });
+      field?.focus();
+      notify(t('portal.quoteIncomplete'), 'warning');
+      return;
+    }
     if (!form.organization || form.title.trim() === '') {
       notify(t('quotes.missingFields'), 'warning');
       return;
     }
 
     if (isNew) {
+      const clientRequestId = receipt.begin();
       try {
-        const { data } = await actions.create.mutateAsync(requestOf(form, params.get('opportunityId')));
+        const { data } = await actions.create.mutateAsync({ ...requestOf(form, params.get('opportunityId')), clientRequestId });
+        if (!data?.id) throw new Error('Missing quote receipt');
+        receipt.clear(clientRequestId);
         notify(t('quotes.created'));
-        navigate(`/quotes/${data.id}`, { replace: true });
+        openCreated(data.id);
       } catch (e) {
-        notify(t('errors.generic'), 'error', errorMessage(e, t));
+        if (!receipt.failed(clientRequestId, e)) notify(t('errors.generic'), 'error', errorMessage(e, t));
       }
       return;
     }
 
-    await run(t('quotes.saved'), () =>
+    if (await run(t('quotes.saved'), () =>
       actions.update.mutateAsync({ request: requestOf(form, quote!.opportunityId), etag: quote!.etag }),
-    );
+    )) setDraft(null);
   };
+
+  const saveButton = editable && (
+    <Button appearance="primary" disabled={busy || stale || receipt.blocked} onClick={() => void save()}>
+      {isNew ? t('quotes.create') : dirty ? t('portal.saveReview') : t('common.save')}
+    </Button>
+  );
 
   const transfer = async (owner: { id: string; displayName: string }) => {
     try {
@@ -257,10 +229,14 @@ function QuoteEditor({ quote }: { quote: Quote | null }) {
           !isNew && (
             <>
               <QuoteStatusBadge status={quote!.status} />
+              <Text className={styles.muted}>{t('portal.savedVersion', { version: quote!.versionNo })}</Text>
               <AppLink to={`/organizations/${quote!.organization.id}`}>{quote!.organization.name}</AppLink>
               {quote!.opportunityId && (
                 <AppLink to={`/sales/opportunities/${quote!.opportunityId}`}>{quote!.opportunityName ?? t('quotes.openDeal')}</AppLink>
               )}
+              {canSeeMoney && quote!.contractValue !== undefined && <Text className={styles.muted}>
+                {t('quotes.fields.termMonths')} · {quote!.termMonths} · {t('quotes.fields.contractValue')} · {formatMoney(quote!.contractValue)}
+              </Text>}
               <Text className={styles.muted}>{t('quotes.validUntilOn', { date: formatDate(quote!.validUntil) })}</Text>
             </>
           )
@@ -268,25 +244,25 @@ function QuoteEditor({ quote }: { quote: Quote | null }) {
         actions={
           <>
             {/* Releasing is a draft's step; a version already released is sent or revised, not released again. */}
-            {!isNew && editable && quote!.status === 'Draft' && quote!.lines.length > 0 && (
-              <Button onClick={() => void run(t('quotes.submitted'), () => actions.submit.mutateAsync())}>{t('quotes.submit')}</Button>
+            {!dirty && !busy && !amountDiffers && !isNew && editable && quote!.status === 'Draft' && quote!.lines.length > 0 && (
+              <Button onClick={() => void run(t('quotes.submitted'), () => actions.submit.mutateAsync(quote!.etag))}>{t('quotes.submit')}</Button>
             )}
-            {!isNew && quote!.status === 'PendingApproval' && canApproveDiscount && (
+            {!dirty && !busy && !isNew && quote!.status === 'PendingApproval' && canApproveDiscount && (
               <Button {...restoreFocusTarget} onClick={() => setDialog('reject')}>
                 {t('quotes.reject')}
               </Button>
             )}
-            {!isNew && quote!.status === 'PendingApproval' && canWrite && (
+            {!dirty && !busy && !isNew && quote!.status === 'PendingApproval' && canWrite && (
               <Button appearance="subtle" onClick={() => void run(t('quotes.withdrawn'), () => actions.withdraw.mutateAsync())}>
                 {t('quotes.withdraw')}
               </Button>
             )}
-            {!isNew && quote!.hasDocument && canSeeMoney && !documentPreparing && (
+            {!dirty && !busy && !isNew && quote!.hasDocument && canSeeMoney && !documentPreparing && (
               <Button icon={<ArrowDownload20Regular />} as="a" href={quotePdfUrl(quote!.id)} target="_blank" rel="noopener noreferrer">
                 {t('quotes.downloadPdf')}
               </Button>
             )}
-            {!isNew && canWrite && (quote!.status === 'Ready' || quote!.status === 'Sent') && (
+            {!dirty && !busy && !isNew && canWrite && (quote!.status === 'Ready' || quote!.status === 'Sent') && (
               <>
                 {/* With e-mail switched off the server refuses to send: the button is off and the banner below says why. */}
                 <Button {...restoreFocusTarget} icon={<Send20Regular />} disabled={documentPreparing || !quote!.canSendByEmail}
@@ -298,29 +274,23 @@ function QuoteEditor({ quote }: { quote: Quote | null }) {
                 </Button>
               </>
             )}
-            {!isNew && canWrite && quote!.status !== 'Accepted' && quote!.status !== 'Superseded' && quote!.status !== 'Draft' && (
+            {!dirty && !busy && !isNew && canWrite && quote!.status !== 'Accepted' && quote!.status !== 'Superseded' && quote!.status !== 'Draft' && (
               <Button appearance="subtle" onClick={() => void revise()}>
                 {t('quotes.revise')}
               </Button>
             )}
-            {!isNew && canWrite && isCurrentVersion && (
+            {!dirty && !busy && !isNew && canWrite && isCurrentVersion && (
               <Button {...restoreFocusTarget} appearance="subtle" onClick={() => setDialog('transfer')}>
                 {t('quotes.transfer.action')}
               </Button>
             )}
-            {/* The page's one primary action comes last: save a draft, approve a discount or record the customer's yes. A
-                released version can still be edited, but saving it is then the quieter step (it returns it to draft). */}
-            {editable && (
-              <Button appearance={isNew || quote!.status === 'Draft' ? 'primary' : 'secondary'} disabled={actions.create.isPending || actions.update.isPending} onClick={() => void save()}>
-                {isNew ? t('quotes.create') : t('common.save')}
-              </Button>
-            )}
-            {!isNew && quote!.status === 'PendingApproval' && canApproveDiscount && (
-              <Button appearance="primary" onClick={() => void run(t('quotes.approved'), () => actions.approve.mutateAsync())}>
+            {saveButton}
+            {!dirty && !busy && !amountDiffers && !isNew && quote!.status === 'PendingApproval' && canApproveDiscount && (
+              <Button appearance="primary" onClick={() => void run(t('quotes.approved'), () => actions.approve.mutateAsync(quote!.etag))}>
                   {t('quotes.approve')}
                 </Button>
             )}
-            {!isNew && canWrite && (quote!.status === 'Ready' || quote!.status === 'Sent') && (
+            {!dirty && !busy && !isNew && canWrite && (quote!.status === 'Ready' || quote!.status === 'Sent') && (
                 <Button appearance="primary" onClick={() => void run(t('quotes.accepted'), () => actions.accept.mutateAsync())}>
                   {t('quotes.accept')}
                 </Button>
@@ -329,6 +299,24 @@ function QuoteEditor({ quote }: { quote: Quote | null }) {
         }
       />
 
+      {dirty && <QuoteGuard release={markSaved} />}
+      {receipt.key && (
+        <MessageBar intent="warning" className={styles.message}>
+          <MessageBarBody>{receipt.check.isFetching ? t('common.loading') : receipt.check.isError
+            ? t('portal.checkFailed') : receipt.check.data ? t('portal.draftFound') : t('portal.draftRetry')}</MessageBarBody>
+          <MessageBarActions>
+            {receipt.check.data ? <>
+              <Button onClick={() => openCreated(receipt.check.data!.id)}>{receipt.check.data.number}</Button>
+              <Button onClick={receipt.separate}>{t('portal.separateQuote')}</Button>
+            </> : <Button disabled={receipt.check.isFetching} onClick={() => void receipt.check.refetch()}>{t('common.retry')}</Button>}
+          </MessageBarActions>
+        </MessageBar>
+      )}
+      {dirty && <MessageBar intent={stale || invalid ? 'warning' : 'info'} className={styles.message}>
+        <MessageBarBody>{stale ? t('portal.staleDraft') : invalid ? t('portal.quoteIncomplete') : t('portal.draftChanges')}</MessageBarBody>
+        {stale && <MessageBarActions><Button onClick={() => setDraft(null)}>{t('portal.loadLatest')}</Button></MessageBarActions>}
+      </MessageBar>}
+      {amountDiffers && <MessageBar intent="error"><MessageBarBody>{t('portal.amountChanged')}</MessageBarBody></MessageBar>}
       {!isNew && documentPreparing && (
         <MessageBar intent="info" className={styles.message}>
           <MessageBarBody>{t('quotes.document.preparingBody')}</MessageBarBody>
@@ -359,13 +347,13 @@ function QuoteEditor({ quote }: { quote: Quote | null }) {
           <MessageBarBody>{t('quotes.editReturnsToDraft')}</MessageBarBody>
         </MessageBar>
       )}
-      {!isNew && (quote!.status === 'Ready' || quote!.status === 'Sent') && !quote!.canSendByEmail && (
+      {!dirty && !isNew && (quote!.status === 'Ready' || quote!.status === 'Sent') && !quote!.canSendByEmail && (
         <MessageBar intent="info" className={styles.message}>
           <MessageBarBody>{t('quotes.emailDisabled')}</MessageBarBody>
         </MessageBar>
       )}
 
-      <div className={styles.stack}>
+      <div className={styles.stack} inert={busy}>
         <div className={editable ? styles.editGrid : styles.grid}>
           <Panel title={t('quotes.sections.quote')} icon={<DocumentBulletList16Regular />}>
             {editable ? (
@@ -414,8 +402,9 @@ function QuoteEditor({ quote }: { quote: Quote | null }) {
                 <Field label={t('quotes.fields.validUntil')}>
                   <Input type="date" value={form.validUntil} onChange={(_, d) => setForm({ ...form, validUntil: d.value })} />
                 </Field>
-                <Field label={t('quotes.fields.termMonths')} hint={t('quotes.termHint')}>
-                  <Input
+                <Field label={t('quotes.fields.termMonths')} hint={t('quotes.termHint')}
+                  validationMessage={invalidTerm ? t('portal.termMonths') : undefined}>
+                  <Input id="quote-months"
                     type="number"
                     min={0}
                     max={120}
@@ -486,14 +475,14 @@ function QuoteEditor({ quote }: { quote: Quote | null }) {
             {canSeeMoney && (
               <Panel title={t('quotes.sections.sum')} icon={<Money16Regular />}>
                 <div className={styles.well}>
-                  <div className={styles.total}>{formatMoney(monthly)}</div>
+                  <div className={styles.total}>{invalid ? "—" : formatMoney(monthly)}</div>
                   <Text className={styles.muted}>{t('quotes.perMonthExVat')}</Text>
                   {unpriced > 0 && <Text className={styles.muted}>{t('quotes.unpricedLines', { count: unpriced })}</Text>}
                 </div>
                 <DetailList
                   items={[
-                    { label: t('quotes.fields.oneTime'), value: formatMoney(oneTime) },
-                    { label: t('quotes.fields.contractValue'), value: formatMoney(oneTime + monthly * term) },
+                    { label: t('quotes.fields.oneTime'), value: invalid ? "—" : formatMoney(oneTime) },
+                    { label: t('quotes.fields.contractValue'), value: invalid ? "—" : formatMoney(oneTime + monthly * term) },
                     {
                       label: t('quotes.fields.maxDiscount'),
                       value: isNew ? null : t('quotes.discountOf', { pct: quote!.maxDiscountPct }),
@@ -503,7 +492,7 @@ function QuoteEditor({ quote }: { quote: Quote | null }) {
               </Panel>
             )}
 
-            {!isNew && <QuoteHistoryPanel quote={quote!} canSeeMoney={canSeeMoney} />}
+            {!isNew && <QuoteHistoryPanel quote={quote!} canSeeMoney={canSeeMoney && !dirty} />}
           </div>
         </div>
 
@@ -517,6 +506,14 @@ function QuoteEditor({ quote }: { quote: Quote | null }) {
         ) : (
           <QuoteLinesTable lines={quote!.lines} canSeeMoney={canSeeMoney} />
         )}
+
+        {editable && <div className={styles.mobileSave}>
+          {canSeeMoney && <strong>{invalid ? t('portal.quoteIncomplete') : <>
+            {t('quotes.perMonthExVat')} · {formatMoney(monthly)}<br />{t('quotes.fields.oneTime')} · {formatMoney(oneTime)}
+            {unpriced > 0 && <div>{t('quotes.unpricedLines', { count: unpriced })}</div>}
+          </>}</strong>}
+          {saveButton}
+        </div>}
 
         <Panel title={t('quotes.sections.texts')} icon={<TextAlignLeft16Regular />}>
           {editable ? (

@@ -28,6 +28,15 @@ test('saved Service data and the existing ticket form work on a phone with a key
   const refresh = service.getByRole('button', { name: 'Refresh saved data', exact: true });
   await refresh.focus(); await page.keyboard.press('Enter');
   await expect(refresh).toBeEnabled(); await expect(refresh).toBeFocused();
+  // Phones use a list. Verify its filter by keyboard, then test the scrollable table at tablet width.
+  const mobileTickets = page.getByRole('list', { name: 'Tickets', exact: true });
+  await expect(mobileTickets).toHaveCount(1);
+  await expect(mobileTickets.getByRole('listitem')).toHaveCount(0);
+  const onlyOpen = page.getByRole('switch', { name: 'Open only', exact: true });
+  await onlyOpen.focus(); await page.keyboard.press('Space'); await expect(onlyOpen).not.toBeChecked();
+  await page.keyboard.press('Space'); await expect(onlyOpen).toBeChecked();
+  await expect(onlyOpen).toBeFocused();
+  await page.setViewportSize({ width: 768, height: 900 });
   const ticketScroll = page.getByRole('group', { name: 'Tickets', exact: true });
   await ticketScroll.focus(); await expect(ticketScroll).toBeFocused();
   expect(await ticketScroll.evaluate(element => element.scrollWidth > element.clientWidth)).toBe(true);
@@ -35,6 +44,8 @@ test('saved Service data and the existing ticket form work on a phone with a key
   await page.keyboard.press('ArrowRight');
   await expect.poll(() => ticketScroll.evaluate(element => element.scrollLeft)).toBeGreaterThan(initialLeft);
   await expect(ticketScroll).toBeFocused();
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(mobileTickets).toHaveCount(1);
   await accessible(page);
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
   await page.screenshot({ path: testInfo.outputPath('saved-service-mobile-synthetic.png'), fullPage: true });

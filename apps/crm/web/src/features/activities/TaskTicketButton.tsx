@@ -31,13 +31,15 @@ export function TaskTicketButton({ activity, onCloseAfterChange }: { activity: A
     }
   }, [open, scope, restored]);
   if (activity.type !== 'Task' || !user.permissions.includes(Permissions.activitiesRead) || !user.permissions.includes(Permissions.serviceRead)) return null;
+  const withTime = user.permissions.includes(Permissions.timeOwn) || user.permissions.includes(Permissions.timeManage);
+  const label = t(withTime ? 'portal.ticketTime' : 'taskTicket.open');
   const close = () => {
     closedChange.current = changedScope.current === scope ? scope : null;
     changedScope.current = null; setOpen(false);
   };
   return <>
-    <Button {...restore} ref={trigger} onFocus={restored} size="small" appearance="subtle" aria-label={t('taskTicket.openNamed', { subject: activity.subject })}
-      onClick={() => setOpen(true)}>{t('taskTicket.open')}</Button>
+    <Button {...restore} ref={trigger} onFocus={restored} size="small" appearance="subtle" aria-label={withTime ? `${label} · ${activity.subject}` : t('taskTicket.openNamed', { subject: activity.subject })}
+      onClick={() => setOpen(true)}>{label}</Button>
     {open && <Suspense fallback={<Spinner size="small" label={t('common.loading')} />}><TaskTicketContent key={scope} activity={activity} scope={scope} onClose={close}
         onAssociationSaved={() => { changedScope.current = scope; }}
         canWrite={user.permissions.includes(Permissions.activitiesWrite)}

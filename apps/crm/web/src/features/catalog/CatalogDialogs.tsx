@@ -6,7 +6,6 @@ import {
   DialogActions,
   DialogBody,
   DialogContent,
-  DialogSurface,
   DialogTitle,
   Dropdown,
   Field,
@@ -18,7 +17,7 @@ import {
 } from '@fluentui/react-components';
 import { useTranslation } from 'react-i18next';
 import { ApiError } from '../../api/client';
-import { Dialog } from '../../shared/components/Dialog';
+import { DraftDialog } from '../../shared/forms/DraftDialog';
 import { useKeptWhileClosing } from '../../shared/components/useKeptWhileClosing';
 import { useNotify } from '../../shared/components/useNotify';
 import { errorMessage } from '../../shared/utils/errors';
@@ -47,9 +46,7 @@ interface PriceListDialogProps {
 export function PriceListDialog({ open, onClose, existing }: PriceListDialogProps) {
   // The form mounts with the surface, once per opening, and stays while the dialog leaves.
   return (
-    <Dialog open={open} onOpenChange={(_, d) => !d.open && onClose()}>
-      <DialogSurface><PriceListForm onClose={onClose} existing={existing} /></DialogSurface>
-    </Dialog>
+    <DraftDialog open={open} onDismiss={() => onClose()}><PriceListForm onClose={onClose} existing={existing} /></DraftDialog>
   );
 }
 
@@ -125,7 +122,7 @@ function PriceListForm({ onClose, existing }: Omit<PriceListDialogProps, 'open'>
           </div>
         </DialogContent>
         <DialogActions>
-          <Button onClick={onClose}>{t('common.cancel')}</Button>
+          <Button data-dismiss-draft="" onClick={onClose}>{t('common.cancel')}</Button>
           <Button appearance="primary" type="submit" disabled={actions.save.isPending || !category}>
             {existing ? t('common.save') : t('common.create')}
           </Button>
@@ -140,9 +137,7 @@ export function CategoryDialog({ open, existing, onClose }: { open: boolean; exi
   // The form mounts with the surface, once per opening, and keeps its category while the dialog leaves.
   const shown = useKeptWhileClosing(existing, open);
   return (
-    <Dialog open={open} onOpenChange={(_, d) => !d.open && onClose()}>
-      <DialogSurface><CategoryForm existing={shown} onClose={onClose} /></DialogSurface>
-    </Dialog>
+    <DraftDialog open={open} onDismiss={() => onClose()}><CategoryForm existing={shown} onClose={onClose} /></DraftDialog>
   );
 }
 
@@ -194,7 +189,7 @@ function CategoryForm({ existing, onClose }: { existing: CustomerCategory | null
           </div>
         </DialogContent>
         <DialogActions>
-          <Button onClick={onClose}>{t('common.cancel')}</Button>
+          <Button data-dismiss-draft="" onClick={onClose}>{t('common.cancel')}</Button>
           <Button appearance="primary" type="submit" disabled={invalid || save.isPending}>
             {t('common.save')}
           </Button>

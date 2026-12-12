@@ -1,3 +1,4 @@
+import { JumpLinks } from '../../../shared/components/JumpLinks';
 import { useState } from 'react';
 import { useParams } from 'react-router';
 import { MessageBar, MessageBarBody, Spinner } from '@fluentui/react-components';
@@ -58,6 +59,7 @@ export function PilotPage() {
         subtitle={t('pilot.subtitle', { month: monthLabel(run.periodStart, i18n.language) })}
       />
       <div className={styles.stack}>
+        {canReconcile && <JumpLinks links={{ compare: t('pilot.compare.title'), ...(latest ? { differences: t('pilot.result.keysTitle') } : {}) }} />}
         <ReadinessPanel period={run.periodStart.slice(0, 7)} />
         <TracePanel runId={id} />
         {canReconcile ? (

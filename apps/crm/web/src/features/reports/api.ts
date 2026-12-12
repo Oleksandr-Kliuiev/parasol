@@ -9,12 +9,12 @@ export const reportKeys = {
 };
 
 /** FR-RPT-02: billed against what it cost us, per customer. */
-export function useMargins(period: string, months: number) {
+export function useMargins(period: string, months: number, organizationId?: string) {
   const [year, month] = period.split('-');
   return useQuery({
-    queryKey: reportKeys.margins(period, months),
+    queryKey: organizationId ? [...reportKeys.margins(period, months), organizationId] : reportKeys.margins(period, months),
     enabled: Boolean(year && month),
-    queryFn: async ({ signal }) => (await api.get<MarginReport>(`/api/v1/reports/margins${query({ year, month, months })}`, signal)).data,
+    queryFn: async ({ signal }) => (await api.get<MarginReport>(`/api/v1/reports/margins${query({ year, month, months, organizationId })}`, signal)).data,
   });
 }
 

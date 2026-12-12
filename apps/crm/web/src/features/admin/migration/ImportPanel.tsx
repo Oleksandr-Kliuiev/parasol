@@ -12,7 +12,7 @@ import { ResultView } from './ResultView';
 import { useMigrationStyles } from './styles';
 
 /** One customers file: previewed first, then imported with the hash of that preview so another text is refused. */
-export function ImportPanel() {
+export function ImportPanel({ onDirty }: { onDirty?: (value: boolean) => void }) {
   const styles = useMigrationStyles();
   const { t } = useTranslation();
   const notify = useNotify();
@@ -26,6 +26,7 @@ export function ImportPanel() {
 
   const changeText = (text: string) => {
     setCsv(text);
+    onDirty?.(text.length > 0);
     setResult(null);
     setPreviewed(null);
     setError(null);
@@ -39,6 +40,7 @@ export function ImportPanel() {
     try {
       const answer = await run.mutateAsync({ csv, dryRun, expectedSha256: dryRun ? undefined : previewed?.sha });
       setResult(answer);
+      if (!dryRun && answer.status === 'Completed') onDirty?.(false);
       if (dryRun) setPreviewed({ text: csv, sha: answer.sourceSha256 });
       else if (answer.status === 'Completed' && !answer.repeated) notify(t('migration.imported', { created: answer.created, updated: answer.updated }));
     } catch (e) {

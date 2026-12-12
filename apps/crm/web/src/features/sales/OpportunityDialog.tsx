@@ -4,7 +4,6 @@ import {
   DialogActions,
   DialogBody,
   DialogContent,
-  DialogSurface,
   DialogTitle,
   Dropdown,
   Field,
@@ -13,7 +12,7 @@ import {
   MessageBarBody,
   Option,
 } from '@fluentui/react-components';
-import { Dialog } from '../../shared/components/Dialog';
+import { DraftDialog } from '../../shared/forms/DraftDialog';
 import { useTranslation } from 'react-i18next';
 import { ApiError } from '../../api/client';
 import { Permissions, useCan } from '../../auth/CurrentUserContext';
@@ -41,9 +40,7 @@ export function OpportunityDialog({ open, onClose, ...props }: OpportunityDialog
   // The form mounts with the surface, once per opening, and keeps its deal while the dialog leaves.
   const opportunity = useKeptWhileClosing(props.opportunity, open);
   return (
-    <Dialog open={open} onOpenChange={(_, d) => !d.open && onClose()}>
-      <DialogSurface><OpportunityForm onClose={onClose} {...props} opportunity={opportunity} /></DialogSurface>
-    </Dialog>
+    <DraftDialog open={open} onDismiss={() => onClose()}><OpportunityForm onClose={onClose} {...props} opportunity={opportunity} /></DraftDialog>
   );
 }
 
@@ -168,7 +165,7 @@ function OpportunityForm({ opportunity, organization, stageId, onClose }: Omit<O
           </div>
         </DialogContent>
         <DialogActions>
-          <Button onClick={onClose}>{t('common.cancel')}</Button>
+          <Button data-dismiss-draft="" onClick={onClose}>{t('common.cancel')}</Button>
           <Button appearance="primary" type="submit" disabled={invalid || mutation.isPending}>
             {opportunity ? t('common.save') : t('common.create')}
           </Button>
@@ -200,8 +197,7 @@ export function LoseDialog({ open, opportunity, stageId, onClose }: { open: bool
   };
 
   return (
-    <Dialog open={open} onOpenChange={(_, d) => !d.open && onClose()}>
-      <DialogSurface>
+    <DraftDialog open={open} onDismiss={() => onClose()}>
         <form onSubmit={(e) => { e.preventDefault(); void submit(); }}>
           <DialogBody>
             <DialogTitle>{t('opportunities.loseTitle', { name: shown?.name ?? '' })}</DialogTitle>
@@ -217,14 +213,13 @@ export function LoseDialog({ open, opportunity, stageId, onClose }: { open: bool
               </Field>
             </DialogContent>
             <DialogActions>
-              <Button onClick={onClose}>{t('common.cancel')}</Button>
+              <Button data-dismiss-draft="" onClick={onClose}>{t('common.cancel')}</Button>
               <Button appearance="primary" type="submit" disabled={!reason || actions.move.isPending}>
                 {t('opportunities.markLost')}
               </Button>
             </DialogActions>
           </DialogBody>
         </form>
-      </DialogSurface>
-    </Dialog>
+      </DraftDialog>
   );
 }

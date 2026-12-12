@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { Link, Spinner, Text, makeStyles, useRestoreFocusTarget } from '@fluentui/react-components';
 import { History16Regular, History24Regular } from '@fluentui/react-icons';
 import { useTranslation } from 'react-i18next';
@@ -70,14 +70,24 @@ function ActionStateFilter({ value, onChange }: { value: 'all' | 'attention' | '
 export function ActionList({ filters, empty, showTarget = true, limit }: { filters: ActionLogFilters; empty: string; showTarget?: boolean; limit?: number }) {
   const { t } = useTranslation(); const flush = useFlushStyles(); const styles = useStyles();
   const log = useActionLog(filters, { limit });
+  const results = useRef<HTMLDivElement>(null);
   const [open, setOpen] = useState<VendorAction | null>(null);
   return <>
+    <div ref={results} tabIndex={-1}>
     {log.isPending && <div className={styles.pad}><Spinner size="small" label={t('common.loading')} /></div>}
     {log.isError && <div className={styles.pad}><ErrorState error={log.error} onRetry={() => void log.refetch()} /></div>}
     {log.items.length > 0 && <ul className={flush.list}>{log.items.map((action) =>
       <ActionRow key={action.id} action={action} showTarget={showTarget} onOpen={() => setOpen(action)} />)}</ul>}
     {log.isSuccess && log.items.length === 0 && <div className={styles.pad}><EmptyState compact icon={<History24Regular />} message={empty} /></div>}
     <ListFooter shown={log.items.length} total={log.total} hasMore={log.hasNextPage} loading={log.isFetchingNextPage} onMore={() => void log.fetchNextPage()} />
-    <ActionDetailDialog action={open} onClose={() => setOpen(null)} ticketShown={!showTarget} />
+    </div>
+    <ActionDetailDialog action={open} ticketShown={!showTarget} onClose={() => {
+      const removed = open && !log.items.some(row => row.id === open.id);
+      setOpen(null);
+      if (removed) requestAnimationFrame(() => {
+        const list = results.current;
+        (list?.querySelector<HTMLElement>('li button, li a') ?? list)?.focus();
+      });
+    }} />
   </>;
 }

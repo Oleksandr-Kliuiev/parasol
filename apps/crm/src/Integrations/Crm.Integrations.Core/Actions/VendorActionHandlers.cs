@@ -82,6 +82,9 @@ public interface IVendorActionHandler
     /// </summary>
     bool IsRepeatable { get; }
 
+    /// <summary>Personal actions are visible only to their author and integration administrators.</summary>
+    bool OwnerOnly => false;
+
     /// <summary>From saved data only: no provider call. Invalid parameters block the action with a code.</summary>
     Task<VendorActionPlan> PlanAsync(VendorActionRequest request, CancellationToken cancellationToken);
 

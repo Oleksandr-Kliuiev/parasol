@@ -101,6 +101,11 @@ public sealed class TicketWorkOwnershipTests(CrmWebFactory factory)
         } while (cursor is not null);
         ids.Order().ShouldBe(new[] { first.Id, second.Id, third.Id }.Order());
         var original = (await reader.GetFromJsonAsync<PagedResult<TicketWorkRef>>(url))!;
+        var find = $"{url}&search=%23{third.ExternalId}";
+        var found = (await reader.GetFromJsonAsync<PagedResult<TicketWorkRef>>(find))!;
+        found.TotalCount.ShouldBe(1);
+        found.Items.Single().Id.ShouldBe(third.Id);
+        (await reader.GetAsync($"{find}&cursor={Uri.EscapeDataString(original.NextCursor!)}")).StatusCode.ShouldBe(HttpStatusCode.BadRequest);
         var other = await SourceTaskTestSupport.Organization(factory);
         (await reader.GetAsync($"/api/v1/service/work-tickets?organizationId={other}&cursor={Uri.EscapeDataString(original.NextCursor!)}"))
             .StatusCode.ShouldBe(HttpStatusCode.BadRequest);

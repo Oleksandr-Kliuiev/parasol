@@ -6,7 +6,6 @@ import {
   DialogActions,
   DialogBody,
   DialogContent,
-  DialogSurface,
   DialogTitle,
   Dropdown,
   Field,
@@ -26,7 +25,7 @@ import {
   tokens,
   useRestoreFocusTarget,
 } from '@fluentui/react-components';
-import { Dialog } from '../../shared/components/Dialog';
+import { DraftDialog } from '../../shared/forms/DraftDialog';
 import { Add20Regular, History16Regular, ReceiptMoney24Regular } from '@fluentui/react-icons';
 import { useTranslation } from 'react-i18next';
 import { Permissions, useCan } from '../../auth/CurrentUserContext';
@@ -136,7 +135,7 @@ export function BillingRunsPage() {
             action={canManage && <Button {...restoreFocusTarget} icon={<Add20Regular />} onClick={() => setCreating(true)}>{t('billing.newRun')}</Button>} />
         </div>
       ) : (
-        <ScrollTable className={catalog.tableWrap}>
+        <ScrollTable mobileCards className={catalog.tableWrap}>
           <Table className={mergeClasses(catalog.table, flush.cells)} aria-label={t('billing.title')}>
             <TableHeader>
               <TableRow>
@@ -188,9 +187,7 @@ export function BillingRunsPage() {
         </ScrollTable>
       )}
 
-      <Dialog open={creating} onOpenChange={(_, d) => !d.open && setCreating(false)}>
-        <DialogSurface><NewRunForm onClose={() => setCreating(false)} /></DialogSurface>
-      </Dialog>
+      <DraftDialog open={creating} onDismiss={() => setCreating(false)}><NewRunForm onClose={() => setCreating(false)} /></DraftDialog>
     </>
   );
 }
@@ -268,7 +265,7 @@ function NewRunForm({ onClose }: { onClose: () => void }) {
           </div>
         </DialogContent>
         <DialogActions>
-          <Button onClick={onClose}>{t('common.cancel')}</Button>
+          <Button data-dismiss-draft="" onClick={onClose}>{t('common.cancel')}</Button>
           <Button appearance="primary" type="submit" disabled={actions.create.isPending}>
             {t('common.create')}
           </Button>
@@ -300,7 +297,7 @@ function LegacyChargesPanel() {
         <p className={mergeClasses(flush.body, flush.muted)}>
           {canSeeMoney ? t('billing.legacy.summaryAmount', { count: data.count, amount: formatMoney(data.amount) }) : t('billing.legacy.summary', { count: data.count })}
         </p>
-        <ScrollTable className={styles.flushTable} label={t('billing.legacy.title')}>
+        <ScrollTable mobileCards className={styles.flushTable} label={t('billing.legacy.title')}>
           <Table aria-label={t('billing.legacy.title')} className={mergeClasses(flush.table, styles.legacyTable)}>
             <TableHeader>
               <TableRow>
@@ -336,9 +333,7 @@ function LegacyChargesPanel() {
           </Table>
         </ScrollTable>
       </Panel>
-      <Dialog open={deciding !== null} onOpenChange={(_, d) => !d.open && setDeciding(null)}>
-        <DialogSurface>{shown && <LegacyDecisionForm charge={shown.charge} billed={shown.billed} onClose={() => setDeciding(null)} />}</DialogSurface>
-      </Dialog>
+      <DraftDialog open={deciding !== null} onDismiss={() => setDeciding(null)}>{shown && <LegacyDecisionForm charge={shown.charge} billed={shown.billed} onClose={() => setDeciding(null)} />}</DraftDialog>
     </div>
   );
 }
@@ -380,7 +375,7 @@ function LegacyDecisionForm({ charge, billed, onClose }: { charge: LegacyCharge;
           </Field>
         </DialogContent>
         <DialogActions>
-          <Button onClick={onClose}>{t('common.cancel')}</Button>
+          <Button data-dismiss-draft="" onClick={onClose}>{t('common.cancel')}</Button>
           <Button appearance="primary" type="submit" disabled={!reason.trim() || decide.isPending}>
             {t('common.save')}
           </Button>

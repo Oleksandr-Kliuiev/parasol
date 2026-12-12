@@ -339,7 +339,7 @@ export function BillingRunPage() {
           <EmptyState icon={<BuildingMultiple24Regular />} message={t('billing.noBases')} />
         </div>
       ) : (
-        <ScrollTable className={catalog.tableWrap}>
+        <ScrollTable mobileCards className={catalog.tableWrap}>
           <Table className={mergeClasses(catalog.table, flush.cells)} aria-label={t('billing.bases')}>
             <TableHeader>
               <TableRow>

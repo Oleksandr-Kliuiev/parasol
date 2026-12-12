@@ -85,6 +85,7 @@ test('a personal task beyond the first fifty opens exactly and preserves edit co
     const afterRefusal = (await exactRead(page, customer.id, target.id)).items[0]!;
     expect(afterRefusal.subject).toBe(concurrentSubject); expect(afterRefusal.etag).toBe(current.etag);
     await dialog.getByRole('button', { name: 'Cancel', exact: true }).click();
+    await page.getByRole('button', { name: 'Discard', exact: true }).click();
     const refresh = timeline.getByRole('button', { name: 'Refresh activity', exact: true });
     await refresh.focus(); await page.keyboard.press('Enter');
     await expect(timeline.getByText(concurrentSubject, { exact: true })).toBeVisible();

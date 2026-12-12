@@ -17,8 +17,8 @@ export const ticketKeys = {
 export interface TicketQueueFilters {
   openOnly?: boolean;
   mine?: boolean;
-  search?: string;
   organizationId?: string | null;
+  search?: string;
 }
 
 /**
@@ -43,7 +43,7 @@ export function useServiceReads(enabled = true) {
 
 export function useTicket(id: string | null) {
   return useQuery({
-    queryKey: ticketKeys.one(id ?? ''), enabled: id !== null, staleTime: 0, retry: false,
+    queryKey: ticketKeys.one(id ?? ''), enabled: id !== null, staleTime: 0, gcTime: 0, retry: false, refetchOnWindowFocus: false, refetchOnReconnect: false,
     queryFn: async ({ signal }) => (await api.get<TicketDetail>(`${BASE}/tickets/${id}`, signal)).data,
   });
 }

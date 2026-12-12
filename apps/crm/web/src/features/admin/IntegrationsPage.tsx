@@ -1,9 +1,13 @@
+import { useState } from 'react';
+import { CARD_TABLE_SCREEN, useMediaQuery } from '../../shared/utils/useMediaQuery';
+import { JumpLinks } from '../../shared/components/JumpLinks';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   Badge,
   Button,
   MessageBar,
   MessageBarBody,
+  SearchBox,
   Table,
   TableBody,
   TableCell,
@@ -51,6 +55,7 @@ import { DeliveryPanel } from '../integrations/DeliveryPanel';
 import { OutboundPanel, SystemsPanel } from '../integrations/SystemsPanels';
 import { ScrollTable } from '../../shared/components/ScrollTable';
 
+const MOBILE_PAGE = 5;
 const useStyles = makeStyles({
   stack: { display: 'flex', flexDirection: 'column', gap: '16px', minWidth: 0 },
   // Four figures that share the row instead of leaving an empty fifth column.
@@ -78,6 +83,9 @@ export function IntegrationsPage() {
   const client = useQueryClient();
   const allowed = useCan(Permissions.integrationsManage);
 
+  const cards = useMediaQuery(CARD_TABLE_SCREEN);
+  const [jobFilter, setJobFilter] = useState('');
+  const [jobLimit, setJobLimit] = useState(MOBILE_PAGE);
   const jobs = useQuery({
     queryKey: ['integrations', 'jobs'],
     enabled: allowed,
@@ -85,7 +93,9 @@ export function IntegrationsPage() {
   });
   // The same query as the system cards below (one request): the figures above them.
   const status = useIntegrationStatus(allowed);
-  const runs = usePagedList<SyncRun>(['integrations', 'runs'], '/api/v1/integrations/runs', {}, { enabled: allowed, refetchInterval: 15_000 });
+  const limit = cards ? MOBILE_PAGE : undefined;
+  const runs = usePagedList<SyncRun>(['integrations', 'runs', limit], '/api/v1/integrations/runs', {},
+    { enabled: allowed, limit, refetchInterval: 15_000 });
   const trigger = useMutation({
     mutationFn: (jobId: string) => api.post(`/api/v1/integrations/jobs/${encodeURIComponent(jobId)}/trigger`),
     onSuccess: (_, jobId) => {
@@ -98,6 +108,9 @@ export function IntegrationsPage() {
   if (!allowed) return <ForbiddenPage />;
   const jobsUnavailable = jobs.error instanceof ApiError && jobs.error.status === 503;
   const jobName = (id: string) => t(`integrations.jobNames.${id}`, { defaultValue: id });
+  const term = jobFilter.toLowerCase().trim();
+  const matching = (jobs.data ?? []).filter(job => !term || (jobName(job.id) + ' ' + job.id).toLowerCase().includes(term));
+  const visible = cards ? matching.slice(0, jobLimit) : matching;
   const systems = status.data ?? [];
   const count = (test: (s: (typeof systems)[number]) => boolean) => formatNumber(systems.filter(test).length, 0);
 
@@ -118,9 +131,11 @@ export function IntegrationsPage() {
             />
           </StatGrid>
         )}
+        <JumpLinks links={{ exceptions: t('monitoring.exceptions'), jobs: t('integrations.jobs'),
+          delivery: t('delivery.title'), runs: t('integrations.runs') }} />
         <SystemsPanel />
         <MonitoringPanel />
-        <Panel title={t('integrations.jobs')} icon={<CalendarClock16Regular />}>
+        <Panel jumpId="jobs" title={t('integrations.jobs')} icon={<CalendarClock16Regular />}>
           {jobsUnavailable ? (
             <MessageBar intent="info">
               <MessageBarBody>{t('integrations.unavailable')}</MessageBarBody>
@@ -135,7 +150,11 @@ export function IntegrationsPage() {
             <>
             {/* A job that ran is not a system that was read: a sync that skipped a switched-off system still ran. */}
             <Text block className={styles.message}>{t('integrations.jobsNote')}</Text>
-            <ScrollTable className={table.inset}>
+            <SearchBox aria-label={t('portal.searchJobs')} placeholder={t('portal.searchJobs')}
+              style={{ width: '100%', maxWidth: 360, marginBlock: 12 }} value={jobFilter}
+              onChange={(_, data) => { setJobFilter(data.value); setJobLimit(MOBILE_PAGE); }} />
+            {visible.length === 0 ? <Text block role="status">{t('portal.noJobsFound')}</Text> :
+            <ScrollTable mobileCards className={table.inset}>
               <Table size="small" className={mergeClasses(table.min880, table.roomy)} aria-label={t('integrations.jobs')}>
                 <TableHeader>
                   <TableRow>
@@ -148,7 +167,7 @@ export function IntegrationsPage() {
                   </TableRow>
                 </TableHeader>
                 <TableBody>
-                  {jobs.data?.map((job) => (
+                  {visible.map((job) => (
                     <TableRow key={job.id}>
                       <TableCell>
                         <Text weight="semibold">{jobName(job.id)}</Text>
@@ -178,14 +197,16 @@ export function IntegrationsPage() {
                   ))}
                 </TableBody>
               </Table>
-            </ScrollTable>
+            </ScrollTable>}
+            {cards && <ListFooter shown={visible.length} total={matching.length} hasMore={visible.length < matching.length}
+              loading={false} onMore={() => setJobLimit(n => n + MOBILE_PAGE)} />}
             </>
           )}
         </Panel>
 
         <DeliveryPanel />
         <OutboundPanel />
-        <Panel title={t('integrations.runs')} icon={<History16Regular />}>
+        <Panel jumpId="runs" title={t('integrations.runs')} icon={<History16Regular />}>
           {runs.error ? (
             <ErrorState error={runs.error} onRetry={() => void runs.refetch()} />
           ) : runs.isPending ? (
@@ -193,7 +214,7 @@ export function IntegrationsPage() {
           ) : runs.items.length === 0 ? (
             <EmptyState message={t('integrations.noRuns')} icon={<History24Regular />} />
           ) : (
-            <ScrollTable className={table.inset}>
+            <ScrollTable mobileCards className={table.inset}>
               <Table size="small" className={mergeClasses(table.min800, table.roomy)} aria-label={t('integrations.runs')}>
                 <TableHeader>
                   <TableRow>

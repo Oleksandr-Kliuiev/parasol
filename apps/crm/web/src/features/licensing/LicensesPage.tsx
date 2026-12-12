@@ -1,3 +1,4 @@
+import { CheckFailure } from '../../shared/components/CheckFailure';
 import { useState } from 'react';
 import { useSearchParams } from 'react-router';
 import {
@@ -5,7 +6,6 @@ import {
   DialogActions,
   DialogBody,
   DialogContent,
-  DialogSurface,
   DialogTitle,
   Field,
   MessageBar,
@@ -17,7 +17,7 @@ import {
   makeStyles,
   useRestoreFocusTarget,
 } from '@fluentui/react-components';
-import { Dialog } from '../../shared/components/Dialog';
+import { DraftDialog } from '../../shared/forms/DraftDialog';
 import {
   ArrowRepeatAll16Regular,
   ArrowUpload20Regular,
@@ -85,7 +85,7 @@ export function LicensesPage() {
   const attention = useLicensingAttention(onSubscriptions);
   const [importing, setImporting] = useState(false);
   const restoreFocusTarget = useRestoreFocusTarget();
-  const summary = attention.data?.summary;
+  const summary = attention.error ? undefined : attention.data?.summary;
 
   const setFlag = (key: string, value: boolean) => {
     const next = new URLSearchParams(params);
@@ -131,19 +131,20 @@ export function LicensesPage() {
 
       {onSubscriptions && (
         <>
+          {attention.error && <CheckFailure message={t('portal.summaryError')} retry={attention.refetch} updated={attention.dataUpdatedAt} />}
           <StatGrid className={stat.fit} label={t('licenses.tiles.label')}>
             <StatTile
               icon={<Key16Regular />}
               tone="iris"
               label={t('licenses.tiles.licenses')}
-              value={formatNumber(summary?.licenses ?? 0, 0)}
-              note={t('licenses.tiles.licensesNote', { count: summary?.subscriptions ?? 0 })}
+              value={summary ? formatNumber(summary.licenses, 0) : '—'}
+              note={summary ? t('licenses.tiles.licensesNote', { count: summary.subscriptions }) : undefined}
             />
             <StatTile
               icon={<CalendarCancel16Regular />}
               tone="ember"
               label={t('licenses.tiles.cancellationWindow')}
-              value={summary?.cancellationWindowOpen ?? 0}
+              value={summary?.cancellationWindowOpen ?? '—'}
               status={(summary?.cancellationWindowOpen ?? 0) > 0 ? 'bad' : undefined}
               note={t('licenses.tiles.cancellationWindowNote')}
             />
@@ -151,21 +152,21 @@ export function LicensesPage() {
               icon={<ArrowRepeatAll16Regular />}
               tone="spruce"
               label={t('licenses.tiles.renewingSoon')}
-              value={summary?.renewingSoon ?? 0}
+              value={summary?.renewingSoon ?? '—'}
               note={t('licenses.tiles.renewingSoonNote')}
             />
             <StatTile
               icon={<Receipt16Regular />}
               tone="saffron"
               label={t('licenses.tiles.notBilled')}
-              value={summary?.notBilled ?? 0}
+              value={summary?.notBilled ?? '—'}
               status={(summary?.notBilled ?? 0) > 0 ? 'bad' : undefined}
               note={t('licenses.tiles.notBilledNote')}
             />
             <StatTile
               icon={<LinkDismiss16Regular />}
               label={t('licenses.tiles.withoutOrganization')}
-              value={summary?.withoutOrganization ?? 0}
+              value={summary?.withoutOrganization ?? '—'}
               note={t('licenses.notLinked')}
             />
           </StatGrid>
@@ -199,9 +200,7 @@ export function LicensesPage() {
         </>
       )}
 
-      <Dialog open={importing} onOpenChange={(_, d) => !d.open && setImporting(false)}>
-        <DialogSurface><ImportForm onClose={() => setImporting(false)} /></DialogSurface>
-      </Dialog>
+      <DraftDialog open={importing} onDismiss={() => setImporting(false)}><ImportForm onClose={() => setImporting(false)} /></DraftDialog>
     </>
   );
 }
@@ -286,7 +285,7 @@ function ImportForm({ onClose }: { onClose: () => void }) {
         )}
       </DialogContent>
       <DialogActions>
-        <Button onClick={onClose}>{t('common.cancel')}</Button>
+        <Button data-dismiss-draft="" onClick={onClose}>{t('common.cancel')}</Button>
         <Button onClick={() => void run(true)} disabled={!csv.trim() || importSubscriptions.isPending}>
           {t('licenses.preview')}
         </Button>

@@ -3,11 +3,41 @@ using System.Net.Http.Json;
 using System.Text.Json;
 using ClosedXML.Excel;
 using Crm.Authorization;
+using Crm.Customers.Contracts;
 
 namespace Crm.IntegrationTests;
 
 public class ExportApiTests(CrmWebFactory factory)
 {
+    [Fact]
+    public async Task Export_with_an_owner_matches_all_filtered_pages_in_the_workbook()
+    {
+        var marker = $"Owner{Guid.NewGuid():N}"[..14];
+        using var admin = factory.ClientAs(CrmRoles.Admin, "export-owner");
+        using var other = factory.ClientAs(CrmRoles.Sales, "export-other");
+        var owner = await admin.UserIdAsync();
+        await admin.CreateOrganizationAsync(new { name = $"{marker} Alpha", status = "Customer", accountManagerId = owner });
+        await admin.CreateOrganizationAsync(new { name = $"{marker} Beta", status = "Customer", accountManagerId = await other.UserIdAsync() });
+        var last = await admin.CreateOrganizationAsync(new { name = $"{marker} Gamma", status = "Customer", accountManagerId = owner });
+        var filter = $"search={marker}&accountManagerId={owner}&status=Customer";
+        var list = await admin.GetFromJsonAsync<JsonElement>($"/api/v1/customers/organizations?{filter}&limit=1");
+        list.GetProperty("totalCount").GetInt32().ShouldBe(2);
+        list.GetProperty("nextCursor").GetString().ShouldNotBeNullOrEmpty();
+        var counts = await admin.GetFromJsonAsync<JsonElement>($"/api/v1/customers/organizations/counts?search={marker}&accountManagerId={owner}");
+        counts.GetProperty("Customer").GetInt32().ShouldBe(2);
+        counts.GetProperty("Partner").GetInt32().ShouldBe(0);
+        await factory.RunJobAsync<ICustomersApi>(customers =>
+            customers.ApplyRegistryStatusAsync(last, BrregStatus.Bankrupt, DateTimeOffset.UtcNow, TestContext.Current.CancellationToken));
+        var warnings = await admin.GetFromJsonAsync<JsonElement>($"/api/v1/customers/organizations?{filter}&warningsOnly=true&limit=1");
+        warnings.GetProperty("totalCount").GetInt32().ShouldBe(1);
+        warnings.GetProperty("items")[0].GetProperty("id").GetGuid().ShouldBe(last);
+        using var stream = await admin.GetStreamAsync($"/api/v1/customers/organizations/export?{filter}&lang=nb");
+        using var workbook = new XLWorkbook(stream);
+        var sheet = workbook.Worksheet("Organisasjoner");
+        sheet.RowsUsed().Skip(1).Select(r => r.Cell(1).GetString()).Order()
+            .ShouldBe(new[] { $"{marker} Alpha", $"{marker} Gamma" });
+    }
+
     [Fact]
     public async Task Export_contains_filtered_rows_as_text_and_is_audited()
     {

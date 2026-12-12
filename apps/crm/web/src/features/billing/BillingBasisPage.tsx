@@ -330,7 +330,7 @@ export function BillingBasisPage() {
               action={editable && <Button {...restoreFocusTarget} icon={<Add20Regular />} onClick={() => setDialog({ kind: 'add' })}>{t('billing.addLine')}</Button>} />
           </div>
         ) : (
-          <ScrollTable className={catalog.tableWrap}>
+          <ScrollTable mobileCards className={catalog.tableWrap}>
             <Table className={mergeClasses(catalog.table, styles.lines, editable && styles.linesEditable)} aria-label={t('billing.lines')}>
               <TableHeader>
                 <TableRow>

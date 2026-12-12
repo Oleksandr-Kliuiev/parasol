@@ -1,3 +1,4 @@
+import { JumpBack, JumpLinks } from '../../../shared/components/JumpLinks';
 import { useState } from 'react';
 import { Button, Table, TableBody, TableCell, TableHeader, TableHeaderCell, TableRow, Text, makeStyles } from '@fluentui/react-components';
 import { DataBarHorizontalDescending16Regular, Warning16Regular } from '@fluentui/react-icons';
@@ -35,7 +36,7 @@ export function CompareResult({ result }: { result: ComparisonResult }) {
   const visible = items.slice(0, shown);
 
   return (
-    <Panel title={t('pilot.result.title')} icon={<DataBarHorizontalDescending16Regular />}>
+    <Panel actions={<JumpLinks links={{ differences: t('pilot.result.keysTitle') }} />} title={t('pilot.result.title')} icon={<DataBarHorizontalDescending16Regular />}>
       {/* What a sign-off names, kept whole: the comparison id and both fingerprints. */}
       <dl className={styles.evidence}>
         <div className={styles.fact}>
@@ -129,7 +130,8 @@ export function CompareResult({ result }: { result: ComparisonResult }) {
       </ScrollRegion>
 
       <div className={local.keysHead}>
-        <h3 className={styles.heading} style={{ marginTop: 0, marginBottom: 0 }}>{t('pilot.result.keysTitle')}</h3>
+        <h3 id="differences" tabIndex={-1} className={styles.heading} style={{ marginTop: 0, marginBottom: 0, scrollMarginBlockStart: 88 }}>{t('pilot.result.keysTitle')}</h3>
+        <JumpBack id="differences" />
         <FilterChips
           label={t('pilot.result.exceptionsOnly')}
           value={exceptionsOnly ? 'on' : ''}

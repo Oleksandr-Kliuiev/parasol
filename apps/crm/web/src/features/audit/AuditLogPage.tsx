@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useListReturn, useListState } from '../../shared/utils/useListReturn';
 import {
   Badge,
   Button,
@@ -33,7 +33,7 @@ import { ForbiddenPage } from '../errors/ForbiddenPage';
 import { useAuditLog, type AuditFilters } from './api';
 import { AuditActor } from './AuditActor';
 import { AuditEntryCards } from './AuditEntryCards';
-import { ChangeList } from './ChangeList';
+import { ChangeDetails } from './ChangeList';
 import { actionColor, recordLink } from './entries';
 import { useAuditLabels } from './labels';
 
@@ -79,15 +79,15 @@ export function AuditLogPage() {
   const labels = useAuditLabels();
   const allowed = useCan(Permissions.auditRead);
   const phone = useMediaQuery('(max-width: 720px)');
-  const [filters, setFilters] = useState<AuditFilters>({});
+  const [filters, setFilters] = useListState<AuditFilters>('filters', {});
   // The period is chosen in whole days and both days count: "to" is sent as the start of the next day, which the
   // server compares exclusively. A one-day period (from = to) is then that whole day, not an empty instant.
-  const [days, setDays] = useState<{ from?: string; to?: string }>({});
-  const { data, error, isPending, refetch, hasNextPage, fetchNextPage, isFetchingNextPage } = useAuditLog({
+  const [days, setDays] = useListState<{ from?: string; to?: string }>('days', {});
+  const { data, error, isPending, refetch, hasNextPage, fetchNextPage, isFetching, isFetchingNextPage } = useAuditLog({
     ...filters, from: days.from && startOfDay(days.from), to: days.to && startOfDay(addDays(days.to, 1)),
   });
+  useListReturn({ data, hasNextPage, fetchNextPage, isFetching, error });
   if (!allowed) return <ForbiddenPage />;
-
   const entries = data?.pages.flatMap((p) => p.items) ?? [];
   const select = (key: 'module' | 'entityType' | 'action', options: string[], label: (value: string) => string) => (
     <div className={styles.slot}>
@@ -183,7 +183,7 @@ export function AuditLogPage() {
                       </span>
                     </TableCell>
                     <TableCell className={styles.changes}>
-                      {entry.erased ? <span className={styles.erased}>{t('history.erased')}</span> : <ChangeList changes={entry.changes} entityType={entry.entityType} />}
+                      {entry.erased ? <span className={styles.erased}>{t('history.erased')}</span> : <ChangeDetails changes={entry.changes} entityType={entry.entityType} />}
                     </TableCell>
                   </TableRow>
                 );

@@ -1,3 +1,4 @@
+import { CheckFailure } from '../../shared/components/CheckFailure';
 import { Badge, makeStyles } from '@fluentui/react-components';
 import { HourglassHalf16Regular, HourglassHalf24Regular } from '@fluentui/react-icons';
 import { useTranslation } from 'react-i18next';
@@ -36,10 +37,13 @@ export function HourBankList({ contractId, organizationId }: { contractId?: stri
   const data = banks.items;
 
   if (banks.isPending) return null;
+  const warning = banks.error && <CheckFailure message={t('portal.banksError')} retry={banks.refetch} updated={banks.dataUpdatedAt} />;
+  if (warning && !data.length) return warning;
   if (data.length === 0) return <EmptyState icon={<HourglassHalf24Regular />} message={t('contracts.hourBanks.empty')} />;
 
   return (
     <>
+      {warning}
       <ul className={`${styles.list} h-stagger`}>
         {data.map((b) => (
           <li key={b.id} className={styles.item}>

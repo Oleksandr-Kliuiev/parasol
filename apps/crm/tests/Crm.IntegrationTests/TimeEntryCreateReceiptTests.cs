@@ -47,6 +47,11 @@ public sealed class TimeEntryCreateReceiptTests(CrmWebFactory factory)
         var request = TaskTimeEntryTests.Request(org, ticket.Id, null) with { ClientRequestId = Guid.NewGuid() };
         using var created = await author.PostAsJsonAsync("/api/v1/time/entries", request, Ct); created.StatusCode.ShouldBe(HttpStatusCode.Created);
         var entry = await created.Content.ReadFromJsonAsync<JsonElement>(Ct); var id = entry.GetProperty("id").GetGuid();
+        var receipt = $"/api/v1/time/entries/receipts/{request.ClientRequestId}";
+        using var check = await author.GetAsync(receipt, Ct);
+        check.Headers.CacheControl!.NoStore.ShouldBeTrue();
+        (await check.Content.ReadFromJsonAsync<JsonElement>(Ct)).GetProperty("accepted").GetBoolean().ShouldBeTrue();
+        (await other.GetFromJsonAsync<JsonElement>(receipt, Ct)).GetProperty("accepted").GetBoolean().ShouldBeFalse();
         using var changed = await author.PostAsJsonAsync("/api/v1/time/entries", request with { Hours = 2, Description = "Changed financial intent" }, Ct);
         await Refused(changed, HttpStatusCode.Conflict, "TIM_CREATE_REQUEST_CONFLICT");
         (await changed.Content.ReadAsStringAsync(Ct)).ShouldNotContain(id.ToString());

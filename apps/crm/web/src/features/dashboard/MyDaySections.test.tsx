@@ -49,6 +49,16 @@ describe('direct access to My day sections', () => {
     expect(nav.getByRole('link', { name: title })).toHaveAttribute('href', `/?section=${name}#${id}`);
   });
 
+  it('leaves the task drawer in charge of focus until the direct link closes', async () => {
+    const { router } = setup(permissions, '/?section=tasks&task=09c04c87-4e40-4f06-a198-a9ef4b5810db');
+    const drawer = await screen.findByRole('dialog', { name: 'Task not in your open list' });
+    expect(document.getElementById('my-day-tasks')).not.toHaveFocus();
+    expect(router.state.location.hash).toBe('');
+    await act(() => within(drawer).getByRole('button', { name: 'Close' }).click());
+    await waitFor(() => expect(document.getElementById('my-day-tasks')).toHaveFocus());
+    expect(router.state.location.hash).toBe('#my-day-tasks');
+  });
+
   it('does not move focus for an unknown or unavailable section', async () => {
     const { router } = setup(['customers.read'], '/?section=tasks');
     await screen.findByRole('heading', { name: /^Good (morning|afternoon|evening), Kari$/ });

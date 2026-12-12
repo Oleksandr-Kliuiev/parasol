@@ -8,6 +8,7 @@ import { h } from '../../app/hearth';
 import { Permissions, useCan } from '../../auth/CurrentUserContext';
 import { AppLink } from '../../shared/components/AppLink';
 import { Dialog } from '../../shared/components/Dialog';
+import { ErrorState } from '../../shared/components/ErrorState';
 import { FactGrid } from '../../shared/components/Panel';
 import { useKeptWhileClosing } from '../../shared/components/useKeptWhileClosing';
 import { formatDateTime } from '../../shared/utils/format';
@@ -43,8 +44,37 @@ export function ActionDetailDialog({ action, onClose, ticketShown = false }: { a
 }
 
 function Detail({ initial, onClose, ticketShown }: { initial: VendorAction; onClose: () => void; ticketShown: boolean }) {
-  const { t } = useTranslation(); const styles = useStyles(); const refresh = useRefreshActions();
   const action = useAction(initial.id, initial).data ?? initial;
+  return <ActionDetails action={action} onClose={onClose} ticketShown={ticketShown} />;
+}
+
+type ActionRef = Pick<VendorAction, 'id' | 'system' | 'kind' | 'targetType' | 'targetId'>;
+
+/** A row lookup only supplied an id. Open immediately, and verify the action belongs to this row before offering settlement. */
+export function ActionLookupDialog({ lookup, onClose }: { lookup: ActionRef | null; onClose: () => void }) {
+  const shown = useKeptWhileClosing(lookup);
+  const { t } = useTranslation();
+  const query = useAction(lookup?.id ?? null);
+  const action = useKeptWhileClosing(query.data, lookup !== null);
+  const matches = action && shown && action.id === shown.id && action.system === shown.system && action.kind === shown.kind
+    && action.targetType === shown.targetType && action.targetId === shown.targetId;
+  return <Dialog open={lookup !== null} onOpenChange={(_, data) => { if (!data.open) onClose(); }}>
+    <DialogSurface>{shown && (matches && !query.isError
+      ? <ActionDetails key={action.id} action={action} onClose={onClose} ticketShown={false} />
+      : <DialogBody>
+        <DialogTitle>{kindName(t, shown.system, shown.kind)}</DialogTitle>
+        <DialogContent>
+          {query.isFetching ? <Text role="status">{t('common.loading')}</Text>
+            : <ErrorState error={query.error} onRetry={() => void query.refetch()} />}
+        </DialogContent>
+        <DialogActions><Button onClick={onClose}>{t('common.close')}</Button></DialogActions>
+      </DialogBody>)}
+    </DialogSurface>
+  </Dialog>;
+}
+
+function ActionDetails({ action, onClose, ticketShown }: { action: VendorAction; onClose: () => void; ticketShown: boolean }) {
+  const { t } = useTranslation(); const styles = useStyles(); const refresh = useRefreshActions();
   const settlement = useSettlement();
   const [busy, setBusy] = useState(false); const [error, setError] = useState<unknown>(null);
   const alive = useRef(true); const closeRef = useRef<HTMLButtonElement>(null);

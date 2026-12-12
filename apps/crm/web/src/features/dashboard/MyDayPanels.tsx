@@ -3,6 +3,7 @@ import { Warning20Filled } from '@fluentui/react-icons';
 import { useTranslation } from 'react-i18next';
 import { Permissions, useCan } from '../../auth/CurrentUserContext';
 import { AppLink } from '../../shared/components/AppLink';
+import { ErrorState } from '../../shared/components/ErrorState';
 import { Panel } from '../../shared/components/Panel';
 import { formatDate, formatMoney, todayIso } from '../../shared/utils/format';
 import { usePeriods } from '../time/api';
@@ -23,6 +24,7 @@ export function StaleDealsPanel() {
   const deals = useOpportunities({ mine: true, stale: true }, true, 8);
   const { items: data, isPending } = deals;
 
+  if (deals.isError) return <Panel title={t('myDay.staleDeals')}><ErrorState error={deals.error} onRetry={() => void deals.refetch()} /></Panel>;
   if (isPending || data.length === 0) return null;
 
   return (
@@ -53,7 +55,9 @@ export function StaleDealsPanel() {
 export function LicensingAttentionPanel() {
   const styles = useMyDayStyles();
   const { t } = useTranslation();
-  const { data } = useLicensingAttention();
+  const licensing = useLicensingAttention();
+  if (licensing.isError) return <Panel title={t('myDay.licensingAttention')}><ErrorState error={licensing.error} onRetry={() => void licensing.refetch()} /></Panel>;
+  const { data } = licensing;
   const closing = data?.cancellationWindow ?? [];
   // The summary counts every subscription; the lists only hold the first twenty of each kind (DEV-12).
   const notBilledCount = data?.summary.notBilled ?? 0;
@@ -103,14 +107,16 @@ export function BillingPanel() {
   const runs = useRuns({ openOnly: true, limit: 1 });
   // Only the totals are shown: they cover every overdue invoice, so one row is enough to ask for (DEV-12).
   const invoices = useInvoices({ overdueOnly: true, limit: 1 });
-  const open = runs.items.at(0);
+  const open = runs.isSuccess ? runs.items.at(0) : undefined;
   const moreOpen = Math.max((runs.total ?? 0) - 1, 0);
-  const overdueCount = invoices.data?.count ?? 0;
+  const overdueCount = invoices.isSuccess ? invoices.data.count : 0;
 
-  if (!open && overdueCount === 0) return null;
+  if (!runs.isError && !invoices.isError && !open && overdueCount === 0) return null;
 
   return (
     <Panel title={t('myDay.billing')}>
+      {runs.isError && <ErrorState error={runs.error} onRetry={() => void runs.refetch()} />}
+      {invoices.isError && <ErrorState error={invoices.error} onRetry={() => void invoices.refetch()} />}
       <ul className={mergeClasses(styles.list, 'h-stagger')}>
         {open && (
           <li className={styles.row}>
@@ -126,7 +132,7 @@ export function BillingPanel() {
             <RunStatusBadge status={open.status} requiresSecondApproval={open.requiresSecondApproval} />
           </li>
         )}
-        {moreOpen > 0 && (
+        {runs.isSuccess && moreOpen > 0 && (
           <li className={styles.row}>
             <AppLink to="/billing">{t('myDay.moreOpenRuns', { count: moreOpen })}</AppLink>
           </li>
@@ -163,7 +169,7 @@ export function HoursReviewPanel() {
   const waiting = (periods.data ?? []).filter((p) => !p.isClosed && p.newEntries > 0).sort((a, b) => b.month - a.month);
   return (
     <Panel title={t('myDay.hoursReview')}>
-      {periods.isError ? <Text block className={styles.muted}>{t('organizations.highlights.unread')}</Text>
+      {periods.isError ? <ErrorState error={periods.error} onRetry={() => void periods.refetch()} />
         : periods.isPending ? <Text block className={styles.muted}>{t('common.loading')}</Text>
         : waiting.length === 0 ? <Text block className={styles.muted}>{t('myDay.hoursReviewNone', { year })}</Text>
         : <ul className={styles.list}>{waiting.map((p) => (

@@ -17,7 +17,7 @@ namespace Crm.Activities.Features;
 /// the receipt names the alert as its source does, so a task finds its alert again after the mirror was rebuilt.
 /// </summary>
 internal sealed class AlertTaskService(IServiceApi service, IActivitiesApi activities, ICustomersApi customers, IUserDirectory users,
-    ICurrentUser currentUser)
+    ICurrentUser currentUser, TimeProvider? clock = null)
 {
     private bool CanRead => currentUser.UserId is not null && currentUser.HasPermission(Permissions.ActivitiesRead)
         && currentUser.HasPermission(Permissions.ServiceRead);
@@ -40,6 +40,7 @@ internal sealed class AlertTaskService(IServiceApi service, IActivitiesApi activ
     public async Task<Result<AlertTaskOutcome>> CreateAsync(AlertTaskRequest request, CancellationToken ct)
     {
         if (!CanWrite) return Forbidden();
+        if (request.RequireUrgent && request.AssigneeId != currentUser.UserId) return Forbidden();
         var read = await ReadAsync(request.AlertId, ct);
         if (!read.IsSuccess) return read.Error!;
         var (alert, source) = read.Value;
@@ -47,7 +48,11 @@ internal sealed class AlertTaskService(IServiceApi service, IActivitiesApi activ
         if (!existing.IsSuccess) return existing.Error!;
         // The first writer owns the subject, the assignment and the due date; a repeat, or a colleague's later try, gets that task.
         if (existing.Value is { } known) return new AlertTaskOutcome("EXISTING", await ViewAsync(known, ct));
-        if (Fingerprint(alert) != request.ExpectedFingerprint)
+        // The optional My day rule must not pick up a hidden, acknowledged or source-closed incident
+        // between the queue read, the preview and creation. Manual assignment has a wider scope.
+        if (Fingerprint(alert) != request.ExpectedFingerprint ||
+            (request.RequireUrgent && (alert.SourceClosedAt is not null || alert.ResolvedAt is not null ||
+                !alert.IsUrgentAt((clock ?? TimeProvider.System).GetUtcNow()))))
             return Error.Conflict("ACT_SOURCE_ALERT_CHANGED", "The alert changed after it was read. Read it again before assigning it.");
         if (!IsOpen(alert))
             return Error.Conflict("ACT_SOURCE_ALERT_RESOLVED", "The alert is resolved in its source. Only open alerts become tasks.");

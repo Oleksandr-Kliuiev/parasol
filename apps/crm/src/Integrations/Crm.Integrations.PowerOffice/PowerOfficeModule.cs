@@ -3,6 +3,8 @@ using System.Threading.RateLimiting;
 using Crm.Billing.Contracts;
 using Crm.Infrastructure.DependencyInjection;
 using Crm.Integrations.Core;
+using Crm.Integrations.Core.Actions;
+using Crm.Integrations.PowerOffice.Time;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Http.Resilience;
@@ -13,6 +15,15 @@ namespace Crm.Integrations.PowerOffice;
 
 public static class PowerOfficeModule
 {
+    public static IServiceCollection AddPowerOfficeTimeWorker(this IServiceCollection services)
+    {
+        services.AddHttpClient(TimeFlow.Client, client => client.MaxResponseContentBufferSize = 1_048_576)
+            .RemoveAllLoggers().ConfigurePrimaryHttpMessageHandler(ProviderHttp.NoRedirects);
+        services.AddSingleton<TimeFlow>();
+        services.AddHostedService<TimeReviewListener>();
+        return services;
+    }
+
     public static IServiceCollection AddPowerOfficeIntegration(this IServiceCollection services, IConfiguration configuration)
     {
         services.AddOptions<PowerOfficeOptions>()
@@ -24,6 +35,16 @@ public static class PowerOfficeModule
                 options => Crm.SharedKernel.Text.WebUrl.IsSecureEndpoint(options.EffectiveBaseUrl) && Crm.SharedKernel.Text.WebUrl.IsSecureEndpoint(options.EffectiveTokenUrl),
                 "Integrations:PowerOffice:BaseUrl and TokenUrl must be https addresses.")
             .ValidateOnStart();
+        services.AddOptions<TimeMcpOptions>().Bind(configuration.GetSection(PowerOfficeOptions.SectionName + ":TimeMcp"));
+        services.AddHttpContextAccessor();
+        services.AddSingleton<PowerOfficeTimeGate>();
+        services.AddSingleton<IVendorActionGate>(sp => sp.GetRequiredService<PowerOfficeTimeGate>());
+        services.AddSingleton<ITimeReviewChannel, TimeReviewChannel>();
+        services.AddSingleton<TimeReviews>();
+        services.AddSingleton<TimeReturns>();
+        services.AddScoped<PowerOfficeWork>();
+        services.AddScoped<TimeRequestHandler>();
+        services.AddScoped<IVendorActionHandler, PowerOfficeTimeAction>();
         services.AddSingleton<PowerOfficeTokenProvider>();
         services.AddTransient<PowerOfficeAuthHandler>();
         services.AddHttpClient(PowerOfficeTokenProvider.HttpClientName)

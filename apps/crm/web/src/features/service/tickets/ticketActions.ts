@@ -1,3 +1,4 @@
+import type { CommandReceipt } from '../../actions/ActionDialog';
 import type { ReactNode } from 'react';
 import type { ActionRequest, VendorAction } from '../../actions/types';
 import type { TicketDetail } from '../types';
@@ -13,6 +14,7 @@ export interface TicketActionAsk {
   confirm: string;
   /** What the preview cannot say in words, such as the text of a reply. */
   details?: ReactNode;
+  receipt?: CommandReceipt;
   /** Told when the command is saved: the action goes ahead whatever happens to the dialog (a composer empties itself). */
   onAccepted?: (action: VendorAction) => void;
   /** Told the outcome once the worker has one. */

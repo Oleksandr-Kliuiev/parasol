@@ -26,7 +26,7 @@ function stub(data: Quote) {
       return new Response(JSON.stringify({ items: [{ id: 'u2', displayName: 'Per Hansen', email: 'per@example.no', isActive: true }], nextCursor: null, totalCount: 1 }), { status: 200 });
     }
     // Lists answer as the paged lists they are; everything else the page reads is empty.
-    if (url.startsWith('/api/v1/sales/quotes?') || url === '/api/v1/sales/quotes') {
+    if (url.startsWith('/api/v1/customers/organizations?') || url.startsWith('/api/v1/sales/quotes?') || url === '/api/v1/sales/quotes') {
       return new Response(JSON.stringify({ items: [], nextCursor: null, totalCount: 0 }), { status: 200 });
     }
     return new Response(JSON.stringify(url === '/api/v1/sales/quotes/q1' ? data : []), { status: 200 });

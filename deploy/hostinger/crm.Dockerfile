@@ -5,21 +5,21 @@ RUN npm ci
 COPY apps/crm/web/ ./
 RUN npm run build
 
-FROM mcr.microsoft.com/dotnet/sdk:10.0.402-noble@sha256:0d99ebf1ccad15037b5c98c9fe8979d6b8dbac23812feae2277a0b277b5c5ffa AS build
+FROM mcr.microsoft.com/dotnet/sdk:10.0.405-noble@sha256:aff8e56307cc2389d1b07d60a2d9512402361d445be6e24630e1edf89ae50bcd AS build
 WORKDIR /src
 COPY apps/crm/ ./
 RUN dotnet publish src/Hosts/Crm.Web/Crm.Web.csproj -c Release -o /out/web \
     && dotnet publish src/Hosts/Crm.Worker/Crm.Worker.csproj -c Release -o /out/worker
 COPY --from=ui /src/src/Hosts/Crm.Web/wwwroot/ /out/web/wwwroot/
 
-FROM mcr.microsoft.com/dotnet/aspnet:10.0.10-noble@sha256:f1126d438ccc359f51cc6d4701a8deae513856cf10f5fe645d29ea6403dcac6b AS web
+FROM mcr.microsoft.com/dotnet/aspnet:10.0.16-noble@sha256:e4f02c02f087efd118ac2d279306df7ef2c686945dd9e42e53a5666564830cd7 AS web
 WORKDIR /app
 COPY --from=build /out/web/ ./
 USER 1654:1654
 EXPOSE 8080
 ENTRYPOINT ["dotnet", "Crm.Web.dll"]
 
-FROM mcr.microsoft.com/dotnet/aspnet:10.0.10-noble@sha256:f1126d438ccc359f51cc6d4701a8deae513856cf10f5fe645d29ea6403dcac6b AS worker
+FROM mcr.microsoft.com/dotnet/aspnet:10.0.16-noble@sha256:e4f02c02f087efd118ac2d279306df7ef2c686945dd9e42e53a5666564830cd7 AS worker
 WORKDIR /app
 COPY --from=build /out/worker/ ./
 USER 1654:1654

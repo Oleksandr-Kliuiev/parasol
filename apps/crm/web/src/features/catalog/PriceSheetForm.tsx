@@ -128,7 +128,7 @@ export function PriceSheetForm({ list, onClose }: { list: PriceList; onClose: ()
         )}
       </DialogContent>
       <DialogActions>
-        <Button onClick={onClose}>{t('common.cancel')}</Button>
+        <Button data-dismiss-draft="" onClick={onClose}>{t('common.cancel')}</Button>
         <Button onClick={() => void run(true)} disabled={invalid || actions.importPriceSheet.isPending}>
           {t('licenses.preview')}
         </Button>

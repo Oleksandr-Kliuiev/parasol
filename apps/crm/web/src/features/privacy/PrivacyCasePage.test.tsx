@@ -95,7 +95,8 @@ describe('Privacy case (DEV-11)', () => {
         externalSystems: ['atera'],
       },
     });
-    vi.stubGlobal('fetch', vi.fn(async (url: string) => json(url === '/api/v1/privacy/cases/c1' ? completed : plan)));
+    vi.stubGlobal('fetch', vi.fn(async (url: string) => json(url === '/api/v1/privacy/cases/c1' ? completed :
+      url.endsWith('/contacts/' + contactId) ? { id: contactId, firstName: 'Kari', lastName: 'Test' } : plan)));
     const user = userEvent.setup();
     const { router } = renderRoutes(
       [
@@ -103,7 +104,7 @@ describe('Privacy case (DEV-11)', () => {
         { path: '/admin/privacy/new', element: <NewPrivacyCasePage /> },
       ],
       '/admin/privacy/cases/c1',
-      testUser(['privacy.manage']),
+      testUser(['privacy.manage', 'customers.read']),
     );
 
     expect(await screen.findByRole('table', { name: 'Done per module' })).toHaveTextContent('Pseudonymize: 1 · Delete: 2');
@@ -118,6 +119,7 @@ describe('Privacy case (DEV-11)', () => {
     await user.click(screen.getByRole('button', { name: 'New erasure request' }));
     await waitFor(() => expect(router.state.location.pathname).toBe('/admin/privacy/new'));
     expect(router.state.location.search).toBe(`?subjectKind=Contact&subjectId=${contactId}&kind=Erasure`);
+    expect(await screen.findByText('Kari Test')).toBeVisible();
     expect(screen.getByText('The person of request PRV-2026-0007')).toBeInTheDocument();
     expect(screen.getByRole('radio', { name: /^Erasure:/ })).toBeChecked();
   });
@@ -134,6 +136,7 @@ describe('Privacy case (DEV-11)', () => {
 describe('New privacy case (DEV-11)', () => {
   it('opens the request for the person it was started from and goes to it', async () => {
     const fetch = vi.fn(async (url: string, init?: RequestInit) =>
+      url.endsWith('/contacts/' + contactId) ? json({ id: contactId, firstName: 'Kari', lastName: 'Test', affiliations: [] }) :
       url === '/api/v1/privacy/cases' && init?.method === 'POST' ? json(privacyCase({ id: 'c9', status: 'Received' }), 201) : json(privacyCase({ id: 'c9' })));
     vi.stubGlobal('fetch', fetch);
     const user = userEvent.setup();
@@ -143,8 +146,9 @@ describe('New privacy case (DEV-11)', () => {
         { path: '/admin/privacy/cases/:id', element: <p>case page</p> },
       ],
       `/admin/privacy/new?subjectKind=Contact&subjectId=${contactId}`,
-      testUser(['privacy.manage']),
+      testUser(['privacy.manage', 'customers.read']),
     );
+    expect(await screen.findByText('Kari Test')).toBeVisible();
 
     await user.click(await screen.findByRole('radio', { name: /Erasure: remove what the CRM has no reason to keep/ }));
     await user.click(screen.getByRole('button', { name: 'Open the request' }));
@@ -154,6 +158,13 @@ describe('New privacy case (DEV-11)', () => {
     expect(JSON.parse(init!.body as string)).toEqual({
       kind: 'Erasure', subjectKind: 'Contact', subjectId: contactId, channel: 'Email', receivedAt: null, note: null,
     });
+  });
+
+  it('requires identification even if a bookmark contains a valid ID', () => {
+    renderRoutes([{ path: '/admin/privacy/new', element: <NewPrivacyCasePage /> }],
+      '/admin/privacy/new?subjectKind=Contact&subjectId=' + contactId, testUser(['privacy.manage']));
+    expect(screen.queryByRole('button', { name: 'Open the request' })).not.toBeInTheDocument();
+    expect(screen.getByText(/Select the person again/)).toBeVisible();
   });
 
   it('refuses an address that does not name a person and says where a request starts', async () => {

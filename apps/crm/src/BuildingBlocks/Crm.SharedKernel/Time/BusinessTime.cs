@@ -16,7 +16,14 @@ public readonly record struct SupportWindow(int FromHour, int ToHour, bool Alway
 /// </summary>
 public static class BusinessTime
 {
-    /// <summary>Minutes of support time between two moments, both given in Oslo local time.</summary>
+    private static readonly TimeZoneInfo Oslo = TimeZoneInfo.FindSystemTimeZoneById("Europe/Oslo");
+
+    public static DateTimeOffset StartOfDay(DateOnly date) => At(date, 0);
+
+    private static DateTimeOffset At(DateOnly day, int hour) =>
+        new(TimeZoneInfo.ConvertTimeToUtc(day.ToDateTime(TimeOnly.MinValue).AddHours(hour), Oslo));
+
+    /// <summary>Intersect instants with each Norwegian working day, including offset changes between days.</summary>
     public static int MinutesBetween(DateTimeOffset from, DateTimeOffset to, SupportWindow window)
     {
         if (to <= from)
@@ -30,8 +37,8 @@ public static class BusinessTime
         }
 
         var minutes = 0d;
-        var day = DateOnly.FromDateTime(from.DateTime);
-        var last = DateOnly.FromDateTime(to.DateTime);
+        var day = DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(from, Oslo).DateTime);
+        var last = DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(to, Oslo).DateTime);
         // A year of open tickets is the sensible ceiling; anything longer is a data problem, not an SLA measurement.
         for (var guard = 0; day <= last && guard < 400; guard++, day = day.AddDays(1))
         {
@@ -40,8 +47,8 @@ public static class BusinessTime
                 continue;
             }
 
-            var open = new DateTimeOffset(day.ToDateTime(new TimeOnly(window.FromHour, 0)), from.Offset);
-            var close = new DateTimeOffset(day.ToDateTime(new TimeOnly(0, 0)).AddHours(window.ToHour), from.Offset);
+            var open = At(day, window.FromHour);
+            var close = At(day, window.ToHour);
             var start = from > open ? from : open;
             var end = to < close ? to : close;
             if (end > start)

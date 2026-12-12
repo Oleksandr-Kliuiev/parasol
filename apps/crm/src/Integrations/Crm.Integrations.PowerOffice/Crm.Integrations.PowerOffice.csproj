@@ -10,6 +10,8 @@
     <ProjectReference Include="..\..\Modules\Billing\Crm.Billing.Contracts\Crm.Billing.Contracts.csproj" />
     <ProjectReference Include="..\..\Modules\Catalog\Crm.Catalog.Contracts\Crm.Catalog.Contracts.csproj" />
     <ProjectReference Include="..\..\Modules\Customers\Crm.Customers.Contracts\Crm.Customers.Contracts.csproj" />
+    <ProjectReference Include="..\..\Modules\Identity\Crm.Identity.Contracts\Crm.Identity.Contracts.csproj" />
+    <ProjectReference Include="..\..\Modules\TimeTracking\Crm.TimeTracking.Contracts\Crm.TimeTracking.Contracts.csproj" />
   </ItemGroup>
   <ItemGroup>
     <InternalsVisibleTo Include="Crm.UnitTests" />

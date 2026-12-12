@@ -1,3 +1,4 @@
+import { CheckFailure } from '../../shared/components/CheckFailure';
 import { lazy, Suspense, useRef, useState } from 'react';
 import { Badge, Button, Skeleton, SkeletonItem, Spinner, Text, makeStyles, useRestoreFocusTarget } from '@fluentui/react-components';
 import { Link16Regular, LinkDismiss24Regular, PlugConnected20Regular } from '@fluentui/react-icons';
@@ -68,9 +69,10 @@ export function LinkedSystemsPanel({ entityId, entityType = 'Organization', empt
 
   const linkedSystems = new Set((links.data ?? []).map((l) => l.system));
   const byWizard = new Set(connectable.filter((s) => s.link === null && s.block === null).map((s) => s.system));
-  const creatable = entityType !== 'Organization' ? []
+  const linksKnown = links.isSuccess && !links.isFetching;
+  const creatable = !linksKnown || !capabilities.isSuccess || entityType !== 'Organization' ? []
     : (capabilities.data ?? []).filter((c) => c.canCreateOrganization && !linkedSystems.has(c.system) && !byWizard.has(c.system));
-  const offerConnect = canConnect && connectable.some((s) => s.enabled);
+  const offerConnect = linksKnown && canConnect && connectable.some((s) => s.enabled);
   const closeConnect = () => {
     setConnecting(false);
     // The wizard comes from a lazy chunk, and WebKit and Firefox then leave focus on the page when it closes: it goes back here.
@@ -78,6 +80,7 @@ export function LinkedSystemsPanel({ entityId, entityType = 'Organization', empt
   };
 
   const create = async (system: string) => {
+    if (!creatable.some(item => item.system === system)) return;
     try {
       await actions.exportOrganization.mutateAsync({ system, organizationId });
       notify(t('linkedSystems.queued', { system: systemName(t, system) }), 'info');
@@ -94,7 +97,9 @@ export function LinkedSystemsPanel({ entityId, entityType = 'Organization', empt
           <SkeletonItem />
         </Skeleton>
       )}
-      {links.data?.length === 0 && <EmptyState message={emptyHint ?? t('linkedSystems.empty')} icon={<LinkDismiss24Regular />} />}
+      {links.error && <CheckFailure message={t('portal.linksError')} retry={links.refetch} updated={links.dataUpdatedAt} />}
+      {capabilities.error && <CheckFailure message={t('portal.checkFailed')} retry={capabilities.refetch} />}
+      {!links.error && links.data?.length === 0 && <EmptyState message={emptyHint ?? t('linkedSystems.empty')} icon={<LinkDismiss24Regular />} />}
       <ul className={styles.list}>
         {links.data?.map((l) => (
           <li key={l.id} className={styles.item}>

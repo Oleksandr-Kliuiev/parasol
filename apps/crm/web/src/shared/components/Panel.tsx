@@ -1,3 +1,4 @@
+import { JumpBack } from './JumpLinks';
 import { useId, useRef, type ReactElement, type ReactNode, type Ref } from 'react';
 import { makeStyles, mergeClasses, tokens } from '@fluentui/react-components';
 import { h } from '../../app/hearth';
@@ -99,17 +100,18 @@ interface PanelProps {
   flush?: boolean;
   className?: string;
   /** For a page that moves focus to the card after its actions are gone (a bulk action that cleared its selection). */
+  jumpId?: string;
   headingRef?: Ref<HTMLHeadingElement>;
 }
 
 /** A titled section; the title names the region, so screen reader users can jump between panels. */
-export function Panel({ title, children, actions, icon, flush, className, headingRef }: PanelProps) {
+export function Panel({ title, children, actions, icon, flush, className, headingRef, jumpId }: PanelProps) {
   const styles = useStyles();
   const headingId = useId();
   const ref = useRef<HTMLElement>(null);
   useReveal(ref, 'card');
   return (
-    <section ref={ref} className={mergeClasses(styles.panel, flush && styles.flush, className)} aria-labelledby={title ? headingId : undefined}>
+    <section ref={ref} id={jumpId} tabIndex={jumpId ? -1 : undefined} style={jumpId ? { scrollMarginBlockStart: 88 } : undefined} className={mergeClasses(styles.panel, flush && styles.flush, className)} aria-labelledby={title ? headingId : undefined}>
       {(title || actions) && (
         <div className={mergeClasses(styles.header, flush && styles.flushHeader)}>
           {title && (
@@ -118,7 +120,8 @@ export function Panel({ title, children, actions, icon, flush, className, headin
               {title}
             </h2>
           )}
-          {actions && <div className={styles.actions}><CompactControls.Provider value>{actions}</CompactControls.Provider></div>}
+          {(actions || jumpId) && <div className={styles.actions}><CompactControls.Provider value>
+            {jumpId && <JumpBack id={jumpId} />}{actions}</CompactControls.Provider></div>}
         </div>
       )}
       {children}

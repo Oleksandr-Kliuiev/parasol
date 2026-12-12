@@ -14,7 +14,7 @@ export function hasUnsavedChanges(): boolean {
  * the tab through the browser's own prompt. Call `markSaved` right after a successful save so the redirect after it
  * does not ask.
  */
-export function useUnsavedChanges(dirty: boolean) {
+export function useUnsavedChanges(dirty: boolean, retainOnSearch = false) {
   const state = useRef({ dirty, saved: false });
   const token = useRef(Symbol('form'));
   useEffect(() => {
@@ -31,7 +31,7 @@ export function useUnsavedChanges(dirty: boolean) {
   const isDirty = () => state.current.dirty && !state.current.saved;
 
   const blocker = useBlocker(
-    ({ currentLocation, nextLocation }) => isDirty() && currentLocation.pathname + currentLocation.search !== nextLocation.pathname + nextLocation.search,
+    ({ currentLocation, nextLocation }) => isDirty() && (currentLocation.pathname !== nextLocation.pathname || (!retainOnSearch && currentLocation.search !== nextLocation.search)),
   );
 
   useEffect(() => {

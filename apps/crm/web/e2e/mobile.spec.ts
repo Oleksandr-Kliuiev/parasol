@@ -1,6 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
 import { huntressAlerts, huntressIncident, linkedHuntressCustomer, syncHuntress } from './huntress';
-import { collectedBillingRunWithLine, createContact, createOrganization, marker, signIn } from './support';
+import { createContact, createOrganization, marker, pilotRun, signIn } from './support';
 
 const createContactForMobile = (page: Page, organizationId: string, m: string) =>
   createContact(page, organizationId, { firstName: 'Mobil', lastName: m, email: `${m.toLowerCase()}@example.no`, mobilePhone: '900 00 000' });
@@ -83,7 +83,7 @@ test('pages fit a phone screen and navigation works', async ({ page }) => {
 
   // Search is a dialog (the command palette), opened from the top bar on a phone.
   await page.getByRole('button', { name: 'Search', exact: true }).click();
-  const search = page.getByRole('dialog', { name: 'Search' }).getByRole('combobox', { name: 'Search customers, devices and more' });
+  const search = page.getByRole('dialog', { name: 'Search' }).getByRole('combobox', { name: 'Search Parasoll' });
   await search.fill(m);
   const option = page.getByRole('option', { name: new RegExp(`^${m} Mobil AS`) });
   await expect(option).toBeVisible();
@@ -113,13 +113,10 @@ test('the migration screens fit a phone screen with a preview on show', async ({
 
 test('the pilot reconciliation page fits a phone screen', async ({ page }) => {
   test.setTimeout(120_000);
-  // The run bills a contract of this test's own, so its lines are on screen on a fresh database too; Finance reads the page.
-  await signIn(page, 'Crm.Admin');
-  const run = await collectedBillingRunWithLine(page, marker('MobPil'));
-  await signIn(page, 'Crm.Finance');
+  const { run, number } = await pilotRun(page, marker('MobPil'));
   await page.goto(`/billing/runs/${run.id}/pilot`);
   await expect(page.getByRole('heading', { level: 1, name: 'Pilot reconciliation' })).toBeVisible();
-  await expect(page.getByRole('region', { name: 'Lines of the run' })).toBeVisible();
+  await expect(page.getByRole('region', { name: 'Lines of the run' })).toContainText(number);
   await expectNoHorizontalScroll(page, 'Pilot reconciliation');
 });
 

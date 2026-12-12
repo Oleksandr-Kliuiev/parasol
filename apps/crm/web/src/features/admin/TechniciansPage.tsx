@@ -181,7 +181,7 @@ export function TechniciansPage() {
           {footer}
         </>
       ) : (
-        <ScrollTable>
+        <ScrollTable mobileCards>
           <Table className={mergeClasses(table.min800, table.roomy)} aria-label={t('technicians.title')}>
             <TableHeader>
               <TableRow>

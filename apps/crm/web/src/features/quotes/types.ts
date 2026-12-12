@@ -123,6 +123,7 @@ export interface QuoteLineRequest {
 }
 
 export interface QuoteRequest {
+  clientRequestId?: string;
   organizationId: string;
   contactId: string | null;
   opportunityId: string | null;

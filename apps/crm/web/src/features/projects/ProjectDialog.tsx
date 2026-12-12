@@ -147,7 +147,7 @@ export function ProjectDialog({ onClose, onCreated, project, organization }: Pro
           </div>
         </DialogContent>
         <DialogActions>
-          <Button onClick={onClose}>{t('common.cancel')}</Button>
+          <Button data-dismiss-draft="" onClick={onClose}>{t('common.cancel')}</Button>
           <Button appearance="primary" type="submit" disabled={invalid || actions.save.isPending}>
             {project ? t('common.save') : t('common.create')}
           </Button>

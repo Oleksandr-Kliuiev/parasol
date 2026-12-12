@@ -1,3 +1,5 @@
+import { FormIssues } from '../../shared/forms/FormIssues';
+import { CheckFailure } from '../../shared/components/CheckFailure';
 import { useMemo, useState } from 'react';
 import { useNavigate, useParams, useSearchParams } from 'react-router';
 import {
@@ -152,10 +154,17 @@ function ContractForm({ id, initial, presetOrganization, presetOwner, etag, carr
   const running = initial ? initial.status !== 'Draft' : false;
   const underNotice = initial?.status === 'NoticeGiven';
 
+  const defaultCategory = categories.data?.find(c => c.isDefault);
+  const unknownCategory = Boolean(categories.error || (!categories.isPending && !defaultCategory));
+  const needsCategory = !id || values.priceCategory !== base.values.priceCategory || organization?.id !== base.organization?.id;
+  const blockPrices = needsCategory && (categories.isPending || unknownCategory);
+  const missingDefault = !categories.error && !categories.isPending && !defaultCategory;
+  const defaultName = defaultCategory ? t('contracts.form.defaultCategory', { name: defaultCategory.name })
+    : categories.isPending ? t('common.loading') : t(missingDefault ? 'portal.noDefault' : 'portal.categoryError');
   const submit = async () => {
     const next: Record<string, string> = {};
-    if (!organization) next.organizationId = t('errors.validation');
-    if (!values.title.trim()) next.title = t('errors.validation');
+    if (!organization) next.organizationId = t('portal.pickCustomer');
+    if (!values.title.trim()) next.title = t('portal.enterField', { field: t('contracts.fields.title') });
     if (values.endDate && values.endDate < values.startDate) next.endDate = t('contracts.form.endBeforeStart');
     if (values.autoRenew && !values.endDate) next.endDate = t('contracts.form.autoRenewNeedsEnd');
     const renewal = Number(values.renewalTermMonths);
@@ -163,6 +172,7 @@ function ContractForm({ id, initial, presetOrganization, presetOwner, etag, carr
     if (!Number.isInteger(renewal) || renewal < 0 || renewal > 60 || (values.autoRenew && renewal === 0)) next.renewalTermMonths = t('errors.validation');
     if (!Number.isInteger(notice) || notice < 0 || notice > 730) next.noticePeriodDays = t('errors.validation');
     setErrors(next);
+    if (blockPrices) return;
     if (Object.keys(next).length > 0) return;
 
     try {
@@ -208,11 +218,10 @@ function ContractForm({ id, initial, presetOrganization, presetOwner, etag, carr
     </Field>
   );
 
-  const error = (key: string) => ({ validationState: errors[key] ? ('error' as const) : ('none' as const), validationMessage: errors[key] });
+  const error = (key: string) => ({ 'data-problem': errors[key] ? key : undefined, validationState: errors[key] ? ('error' as const) : ('none' as const), validationMessage: errors[key] });
   const conflict = save.error instanceof ApiError && save.error.status === 412;
   const otherError = save.error && !(save.error instanceof ApiError && [400, 412].includes(save.error.status));
   const cancelTo = id ? `/contracts/${id}` : presetOrganization ? `/organizations/${presetOrganization.id}?tab=contracts` : '/contracts';
-  const defaultCategory = categories.data?.find((c) => c.isDefault);
 
   return (
     <>
@@ -297,12 +306,13 @@ function ContractForm({ id, initial, presetOrganization, presetOwner, etag, carr
             </Field>
             <Field label={t('contracts.fields.priceCategory')} hint={t('contracts.form.priceCategoryHint')}>
               <Dropdown
-                value={values.priceCategory ? (categories.data?.find((c) => c.code === values.priceCategory)?.name ?? values.priceCategory) : t('contracts.form.defaultCategory', { name: defaultCategory?.name ?? '' })}
+                disabled={unknownCategory || categories.isPending}
+                value={values.priceCategory ? (categories.data?.find((c) => c.code === values.priceCategory)?.name ?? values.priceCategory) : defaultName}
                 selectedOptions={[values.priceCategory]}
                 onOptionSelect={(_, d) => set('priceCategory', d.optionValue ?? '')}
               >
-                <Option value="" text={t('contracts.form.defaultCategory', { name: defaultCategory?.name ?? '' })}>
-                  {t('contracts.form.defaultCategory', { name: defaultCategory?.name ?? '' })}
+                <Option value="" text={defaultName}>
+                  {defaultName}
                 </Option>
                 {(categories.data ?? []).map((c) => (
                   <Option key={c.code} value={c.code}>
@@ -311,6 +321,7 @@ function ContractForm({ id, initial, presetOrganization, presetOwner, etag, carr
                 ))}
               </Dropdown>
             </Field>
+            {unknownCategory && <CheckFailure message={t(missingDefault ? 'portal.noDefault' : 'portal.categoryError')} retry={categories.refetch} />}
             {choice('invoiceFrequency', invoiceFrequencies, 'contracts.frequencies')}
             {choice('invoiceTiming', invoiceTimings, 'contracts.timings')}
             {/* On the control row of the date that comes with it; alone in its row it needs no room for a label. */}
@@ -326,9 +337,10 @@ function ContractForm({ id, initial, presetOrganization, presetOwner, etag, carr
           </div>
         </Panel>
 
+        <FormIssues errors={errors} section="contracts" />
         <div className={styles.actions}>
           <Button onClick={() => navigate(cancelTo)}>{t('common.cancel')}</Button>
-          <Button appearance="primary" type="submit" disabled={save.isPending}>
+          <Button appearance="primary" type="submit" disabled={save.isPending || blockPrices}>
             {save.isPending ? t('common.saving') : id ? t('common.save') : t('common.create')}
           </Button>
         </div>

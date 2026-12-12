@@ -3,9 +3,9 @@ import { act, fireEvent, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { association, auxiliary, json, renderTaskTicket, task, ticket } from '../activities/taskTicketTestFixture';
 
-afterEach(() => vi.unstubAllGlobals());
+afterEach(() => { vi.unstubAllGlobals(); sessionStorage.clear(); });
 const openTime = async () => {
-  await userEvent.click(await screen.findByRole('button', { name: /^Service ticket for/ }));
+  await userEvent.click(await screen.findByRole('button', { name: /^Ticket & hours/ }));
   await userEvent.click(await screen.findByRole('button', { name: 'Register hours' }));
   await screen.findByRole('dialog', { name: 'Register hours' });
 };
@@ -40,26 +40,46 @@ it('prefills only customer and saved ticket; requires explicit hours/notes and r
 
 it('reuses the same durable create key after an unconfirmed answer, including when the draft is reviewed', async () => {
   const fetch = vi.fn(async (url: string, init: RequestInit) => init.method === 'POST' ? json({ title: 'Synthetic unconfirmed save' }, 503)
-    : auxiliary(url) ?? json(association(ticket)));
+    : url.includes('/entries/receipts/') ? json({ accepted: false }) : auxiliary(url) ?? json(association(ticket)));
   vi.stubGlobal('fetch', fetch); renderTaskTicket(); await openTime(); fillTime(); await userEvent.click(screen.getByRole('button', { name: 'Register hours' }));
-  await screen.findByText('Synthetic unconfirmed save'); await userEvent.click(screen.getByRole('button', { name: 'Register hours' }));
+  await screen.findByText(/^No receipt yet/); await userEvent.click(screen.getByRole('button', { name: 'Register hours' }));
   await waitFor(() => expect(fetch.mock.calls.filter(([, init]) => init.method === 'POST')).toHaveLength(2));
   const payloads = () => fetch.mock.calls.filter(([, init]) => init.method === 'POST').map(([, init]) => JSON.parse(init.body as string));
-  expect(payloads()[0]).toEqual(payloads()[1]); fillTime('1', 'Synthetic reviewed notes'); await userEvent.click(screen.getByRole('button', { name: 'Register hours' }));
+  await screen.findByText(/^No receipt yet/); expect(payloads()[0]).toEqual(payloads()[1]); fillTime('1', 'Synthetic reviewed notes'); await userEvent.click(screen.getByRole('button', { name: 'Register hours' }));
   await waitFor(() => expect(payloads()).toHaveLength(3)); expect(payloads()[2].clientRequestId).toBe(payloads()[0].clientRequestId);
   expect(payloads()[2]).toMatchObject({ hours: 1, description: 'Synthetic reviewed notes' });
 });
 
-it('uses a new durable create key for a newly opened form', async () => {
+it('requires explicit separate work before changing a recovered key', async () => {
   const fetch = vi.fn(async (url: string, init: RequestInit) => init.method === 'POST' ? json({ title: 'Synthetic unconfirmed save' }, 503)
-    : auxiliary(url) ?? json(association(ticket)));
+    : url.includes('/entries/receipts/') ? json({ accepted: false }) : auxiliary(url) ?? json(association(ticket)));
   vi.stubGlobal('fetch', fetch); renderTaskTicket(); await openTime(); fillTime(); await userEvent.click(screen.getByRole('button', { name: 'Register hours' }));
-  await screen.findByText('Synthetic unconfirmed save'); await userEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+  await screen.findByText(/^No receipt yet/); await userEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+  await userEvent.click(await screen.findByRole('button', { name: 'Discard' }));
   await userEvent.click(await screen.findByRole('button', { name: 'Register hours' })); await screen.findByRole('dialog', { name: 'Register hours' });
+  await userEvent.click(await screen.findByRole('button', { name: 'Register separate work' }));
   fillTime(); await userEvent.click(screen.getByRole('button', { name: 'Register hours' }));
   await waitFor(() => expect(fetch.mock.calls.filter(([, init]) => init.method === 'POST')).toHaveLength(2));
   const payloads = fetch.mock.calls.filter(([, init]) => init.method === 'POST').map(([, init]) => JSON.parse(init.body as string));
   expect(payloads[0].clientRequestId).not.toBe(payloads[1].clientRequestId);
+});
+
+it('recovers only an opaque key across reopening and never resends accepted hours', async () => {
+  const fetch = vi.fn(async (url: string, init: RequestInit) => {
+    if (init.method === 'POST') throw new TypeError('lost response');
+    if (url.includes('/entries/receipts/')) return json({ accepted: true });
+    return auxiliary(url) ?? json(association(ticket));
+  });
+  vi.stubGlobal('fetch', fetch); renderTaskTicket(); await openTime(); fillTime();
+  await userEvent.click(screen.getByRole('button', { name: 'Register hours' }));
+  await screen.findByText(/^Your previous hours were saved/);
+  expect(JSON.stringify(sessionStorage)).not.toContain('Synthetic own work');
+  await userEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+  await userEvent.click(await screen.findByRole('button', { name: 'Discard' }));
+  await userEvent.click(await screen.findByRole('button', { name: 'Register hours' }));
+  await screen.findByText(/^Your previous hours were saved/); fillTime();
+  expect(screen.getByRole('button', { name: 'Register hours' })).toBeDisabled();
+  expect(fetch.mock.calls.filter(([, init]) => init.method === 'POST')).toHaveLength(1);
 });
 
 it.each(['Change customer', 'Change employee', 'Change task', 'Drop write and time', 'Drop Service'])('ignores an old time POST after %s without closing or changing a new form', async change => {

@@ -48,6 +48,7 @@ test('a closed month refuses new hours without losing the form and Finance expli
   await expect(dialog.getByRole('textbox', { name: 'Hours', exact: true })).toHaveValue('2');
   await expect(dialog.getByRole('textbox', { name: 'Description', exact: true })).toHaveValue('Keep this explicit draft');
   await dialog.getByRole('button', { name: 'Cancel', exact: true }).click();
+  await page.getByRole('button', { name: 'Discard', exact: true }).click();
   const saved = await api.get<{ items: { id: string }[] }>(page, `/api/v1/time/entries?organizationId=${customer.id}`);
   expect(saved.items.map(item => item.id)).toEqual([entry.id]);
   await signIn(page, 'Crm.Finance', `/time/entries?year=${year}&month=${month}`);

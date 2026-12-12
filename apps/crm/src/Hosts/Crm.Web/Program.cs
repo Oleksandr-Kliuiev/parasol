@@ -25,6 +25,7 @@ using Crm.Integrations.Core.Actions;
 using Crm.Integrations.MicrosoftGraph;
 using Crm.Integrations.PartnerCenter;
 using Crm.Integrations.PowerOffice;
+using Crm.Integrations.PowerOffice.Time;
 using Crm.Integrations.Atera;
 using Crm.Integrations.Huntress;
 using Crm.Integrations.CloudAlly;
@@ -127,6 +128,7 @@ builder.Services.AddSingleton<Microsoft.AspNetCore.Authorization.IAuthorizationM
 builder.AddDataProtection();
 builder.Services.AddSingleton<Crm.Integrations.Core.Readiness.IConnectionCatalog, Crm.Web.ConnectionCatalog>();
 Crm.Integrations.Core.Readiness.ConnectionStatusEndpoints.AddConnectionStatus(builder.Services);
+builder.Services.AddAssistantWeb();
 
 var hangfireEnabled = builder.Configuration.GetValue("Hangfire:DashboardEnabled", true);
 if (hangfireEnabled)
@@ -243,7 +245,7 @@ if (HostSecurity.AllowedHostsProblem(builder.Configuration["AllowedHosts"], buil
 
 static bool IsSignInPath(PathString path) =>
     path.StartsWithSegments("/bff/login") || path.StartsWithSegments("/bff/dev-login") || path.StartsWithSegments("/bff/signout-entra") ||
-    path.StartsWithSegments("/signin-oidc") || path.StartsWithSegments("/signout-oidc") || path.StartsWithSegments("/signout-callback-oidc");
+    path.StartsWithSegments("/signin-poweroffice") || path.StartsWithSegments("/signin-oidc") || path.StartsWithSegments("/signout-oidc") || path.StartsWithSegments("/signout-callback-oidc");
 
 var app = builder.Build();
 
@@ -324,11 +326,13 @@ app.MapBrregEndpoints();
 app.MapSearchEndpoints();
 Crm.Web.CustomerFacts.CustomerFactsEndpoints.MapCustomerFactsEndpoints(app);
 app.MapIntegrationRunEndpoints();
+app.MapAssistant();
 app.MapIntegrationMappingEndpoints();
 app.MapVendorActionEndpoints();
 app.MapCustomerServiceEndpoints();
 app.MapAteraEndpoints();
 app.MapBackupEndpoints();
+app.MapPowerOfficeTime();
 Crm.Integrations.Core.Readiness.ConnectionStatusEndpoints.MapConnectionStatus(app);
 app.MapJobEndpoints();
 app.MapOutboxEndpoints();

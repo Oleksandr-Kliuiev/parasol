@@ -22,6 +22,114 @@ public sealed class ActivityFocusApiTests(CrmWebFactory factory)
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
     [Fact]
+    public async Task Personal_pages_order_by_deadline_then_undated_without_drops_at_the_boundary()
+    {
+        var org = await Organization(factory);
+        using var employee = factory.ClientAs(CrmRoles.Technician, "due-" + Guid.NewGuid().ToString("N"));
+        var id = await employee.UserIdAsync();
+        var now = new DateTimeOffset(2026, 12, 10, 10, 0, 0, TimeSpan.Zero);
+        await using var scope = factory.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<ActivitiesDbContext>();
+        for (var i = 0; i < 13; i++)
+        {
+            DateTimeOffset? due = i switch { 10 => now.AddDays(1), 11 => now.AddDays(-1), 12 => now, _ => null };
+            db.Activities.Add(Activity.Create(new(ActivityType.Task, org, null, null, null,
+                $"Task {i}", null, due, ActivityPriority.Normal, id), now.AddMinutes(i)).Value);
+        }
+        await db.SaveChangesAsync(Ct);
+        var subjects = new List<string>();
+        for (string? cursor = null; ;)
+        {
+            var next = cursor is null ? "" : "&cursor=" + Uri.EscapeDataString(cursor);
+            var result = await Page(employee, $"?organizationId={org}&mine=true&open=true&limit=3{next}");
+            subjects.AddRange(result.GetProperty("items").EnumerateArray().Select(item => item.GetProperty("subject").GetString()!));
+            subjects.Count.ShouldBeLessThanOrEqualTo(13);
+            cursor = result.GetProperty("nextCursor").GetString();
+            if (cursor is null) break;
+        }
+        subjects.ShouldBe(new[] { 11, 12, 10, 9, 8, 7, 6, 5, 4, 3, 2, 1, 0 }.Select(i => $"Task {i}"));
+    }
+
+    [Fact]
+    public async Task Personal_search_intersects_words_across_subject_and_customer_before_count_and_paging()
+    {
+        using var admin = factory.ClientAs(CrmRoles.Admin);
+        var org = await admin.CreateOrganizationAsync(new { name = "Sjøfjord Solstrand " + Guid.NewGuid().ToString("N"), status = "Customer" });
+        var other = await Organization(factory);
+        using var employee = factory.ClientAs(CrmRoles.Technician, "search-" + Guid.NewGuid().ToString("N"));
+        var id = await employee.UserIdAsync();
+        await using var scope = factory.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<ActivitiesDbContext>();
+        var now = DateTimeOffset.UtcNow;
+        Activity Add(Guid customer, Guid? owner, string subject, int days)
+        {
+            var item = Activity.Create(new(ActivityType.Task, customer, null, null, null, subject,
+                "hidden words", now.AddDays(days), ActivityPriority.Normal, owner), now).Value;
+            db.Activities.Add(item);
+            return item;
+        }
+        for (var i = 1; i <= 11; i++) Add(other, id, "Earlier " + i, i);
+        var first = Add(org, id, "Printer 100%", 12);
+        var last = Add(org, id, "Printer 1000", 13);
+        Add(org, null, "Printer", 1);
+        Add(org, id, "Printer", 2).Complete(id, now).IsSuccess.ShouldBeTrue();
+        Add(org, id, "Monitor", 3);
+        Add(other, id, "Printer", 4);
+        await db.SaveChangesAsync(Ct);
+        const string personal = "?mine=true&open=true&limit=1&search=";
+        var search = personal + "SolSTRand%20%20prINt%20FJORD";
+        var page = await Page(employee, search);
+        page.GetProperty("totalCount").GetInt32().ShouldBe(2);
+        page.GetProperty("items")[0].GetProperty("id").GetGuid().ShouldBe(first.Id);
+        var next = await Page(employee, search + "&cursor=" + Uri.EscapeDataString(page.GetProperty("nextCursor").GetString()!));
+        next.GetProperty("totalCount").GetInt32().ShouldBe(2);
+        next.GetProperty("items")[0].GetProperty("id").GetGuid().ShouldBe(last.Id);
+        next.GetProperty("nextCursor").ValueKind.ShouldBe(JsonValueKind.Null);
+        (await Page(employee, personal + "sj%C3%B8fjord")).GetProperty("totalCount").GetInt32().ShouldBe(3);
+        (await Page(employee, personal + "100%25")).GetProperty("totalCount").GetInt32().ShouldBe(1);
+        Empty(await Page(employee, personal + "hidden"));
+        foreach (var query in new[] { "?open=true&search=test", "?mine=true&search=test", personal + "a+b+c+d+e+f", personal + new string('x', 161) })
+            (await employee.GetAsync(Endpoint + query, Ct)).StatusCode.ShouldBe(HttpStatusCode.BadRequest);
+
+        using var detail = await employee.GetAsync($"{Endpoint}/personal/{last.Id}", Ct);
+        detail.StatusCode.ShouldBe(HttpStatusCode.OK);
+        detail.Headers.CacheControl!.NoStore.ShouldBeTrue();
+        var dto = await detail.Content.ReadFromJsonAsync<JsonElement>(Ct);
+        dto.GetProperty("id").GetGuid().ShouldBe(last.Id);
+        dto.GetProperty("assignee").GetProperty("id").GetGuid().ShouldBe(id);
+        dto.GetProperty("etag").GetString().ShouldNotBeNullOrEmpty();
+    }
+
+    [Fact]
+    public async Task Personal_link_requires_a_live_open_assignment_and_read_rights()
+    {
+        var org = await Organization(factory);
+        using var employee = factory.ClientAs(CrmRoles.Technician, "personal-" + Guid.NewGuid().ToString("N"));
+        var id = await employee.UserIdAsync();
+        var task = await Seed(org);
+        var path = $"{Endpoint}/personal/{task}";
+        using var anonymous = factory.AnonymousClient();
+        using var denied = factory.ClientAs("Crm.Unknown", "denied-" + Guid.NewGuid().ToString("N"));
+        (await anonymous.GetAsync(path, Ct)).StatusCode.ShouldBe(HttpStatusCode.Unauthorized);
+        (await denied.GetAsync(path, Ct)).StatusCode.ShouldBe(HttpStatusCode.Forbidden);
+        (await employee.GetAsync(path, Ct)).StatusCode.ShouldBe(HttpStatusCode.NotFound);
+        await using var scope = factory.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<ActivitiesDbContext>();
+        var row = db.Activities.Where(a => a.Id == task);
+        await row.ExecuteUpdateAsync(u => u.SetProperty(a => a.AssigneeId, id), Ct);
+        using var other = factory.ClientAs(CrmRoles.Technician, "other-" + Guid.NewGuid().ToString("N"));
+        (await other.GetAsync(path, Ct)).StatusCode.ShouldBe(HttpStatusCode.NotFound);
+        (await employee.GetAsync(path, Ct)).StatusCode.ShouldBe(HttpStatusCode.OK);
+        await row.ExecuteUpdateAsync(u => u.SetProperty(a => a.Status, ActivityStatus.Done), Ct);
+        (await employee.GetAsync(path, Ct)).StatusCode.ShouldBe(HttpStatusCode.NotFound);
+        await row.ExecuteUpdateAsync(u => u.SetProperty(a => a.Status, ActivityStatus.Open), Ct);
+        var customers = scope.ServiceProvider.GetRequiredService<CustomersDbContext>();
+        (await customers.Organizations.SingleAsync(o => o.Id == org, Ct)).MarkDeleted();
+        await customers.SaveChangesAsync(Ct);
+        (await employee.GetAsync(path, Ct)).StatusCode.ShouldBe(HttpStatusCode.NotFound);
+    }
+
+    [Fact]
     public async Task An_older_generic_source_Task_beyond_the_default_page_is_selected_once_with_its_editable_DTO()
     {
         var organization = await Organization(factory);
