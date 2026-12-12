@@ -89,8 +89,7 @@ function Queue() {
   const [revision, setRevision] = useState(() => crypto.randomUUID());
   const queue = useAlertQueue(filters, revision);
   const refresh = () => setRevision(crypto.randomUUID());
-  const links = useAlertTaskLinks(pageIds(queue.pages), true, revision);
-  const filtered = severity !== null || organizationId !== null || debounced !== '';
+  const links = useAlertTaskLinks(pageIds(queue.pages), !queue.isPlaceholderData, revision);
   const filtered = severity !== null || organizationId !== null || debounced !== '' || system !== null || olderThanDays !== null ||
     newerThanDays !== null;
   // While another search or filter is read, the previous rows stay where they are, so a click on one still lands. They are not its

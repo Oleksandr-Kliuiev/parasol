@@ -104,9 +104,15 @@ export function TimeEntryDialogHost({ open, onClose, ...props }: Omit<TimeEntryD
   </TimeDraftDialog>;
 }
 
+type DraftContent = (setDirty: (value: boolean) => void, close: () => void) => React.ReactNode;
+
+function DraftFields({ render, report, close }: { render: DraftContent; report: (dirty: boolean) => void; close: () => void }) {
+  return render(report, close);
+}
+
 /** Shared by the standalone form and the task → ticket → time dialog. */
 export function TimeDraftDialog({ open, onClose, children }: {
-  open: boolean; onClose: () => void; children: (setDirty: (value: boolean) => void, close: () => void) => React.ReactNode;
+  open: boolean; onClose: () => void; children: DraftContent;
 }) {
   const { t } = useTranslation();
   const [dirty, setDirty] = useState(false);
@@ -148,7 +154,7 @@ export function TimeDraftDialog({ open, onClose, children }: {
     <Dialog open={open} onOpenChange={(_, data) => { if (!data.open) { if (dirtyNow.current) ask(); else close(); } }}>
       <DialogSurface ref={surface}>
         <TimeDraftContext.Provider value={{ cancel: ask, remember: field => { lastField.current = field; } }}>
-          {children(reportDirty, close)}
+          <DraftFields render={children} report={reportDirty} close={close} />
         </TimeDraftContext.Provider>
         {open && (shared ? <UnsavedChangesDialog blocker={shared.blocker} parentDialog={surface} />
           : router && <TimeGuard dirty={dirty} surface={surface} />)}

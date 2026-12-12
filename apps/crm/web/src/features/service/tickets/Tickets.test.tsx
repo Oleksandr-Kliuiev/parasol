@@ -72,7 +72,7 @@ describe('tickets (M39.2)', () => {
       : url.startsWith('/api/v1/customers/organizations') ? json({ items: [{ id: 'o1', name: 'Havbris AS' }], nextCursor: null, totalCount: 1 })
         : url.startsWith('/api/v1/service/tickets?') && url.includes('organizationId=o1') ? json({ items: [], nextCursor: null, totalCount: 0 }) : null);
     vi.stubGlobal('fetch', fetch);
-    const { router } = render('/tickets?customer=o1&mine=1');
+    const { router } = render('/tickets?customer=o1&mine=1', ['service.read', 'customers.read']);
     await waitFor(() => expect(fetch.mock.calls.map(([url]) => url)).toContain('/api/v1/service/tickets?openOnly=true&mine=true&organizationId=o1&limit=25'));
     await waitFor(() => expect(screen.getByRole('combobox', { name: 'Customer' })).toHaveValue('Havbris AS'));
     expect(await screen.findByText('No ticket matches the filter.')).toBeVisible();
@@ -117,7 +117,7 @@ describe('tickets (M39.2)', () => {
     expect(screen.queryByText('Showing 2 of 2')).not.toBeInTheDocument();
 
     await userEvent.click(row);
-    expect(router.state.location.search).toBe('?ticket=t1');
+    expect(router.state.location.search).toBe('?search=Printer&ticket=t1');
     expect(await screen.findByRole('dialog', { name: '#4711 Printer is down' })).toBeVisible();
     await answer([ticket('t1')]);
     expect(await screen.findByText('1 open ticket')).toBeVisible();
@@ -403,10 +403,10 @@ it('keeps the query, mine filter, open ticket and focus when returning from the 
   vi.stubGlobal('fetch', fetch);
   const { router } = renderRoutes([page(<TicketsPage />, 'tickets'), page(<p>Customer view</p>, 'organizations/:id')],
     '/tickets?mine=1', testUser(['service.read', 'customers.read']));
-  const search = screen.getByRole('searchbox', { name: 'Search title or number' });
+  const search = screen.getByRole('searchbox', { name: 'Search title, number or contact' });
   await screen.findByRole('button', { name: '#4711 Printer is down' });
   await userEvent.type(search, 'Printer');
-  expect(screen.queryByRole('button', { name: '#4711 Printer is down' })).not.toBeInTheDocument();
+  expect(screen.getByRole('button', { name: '#4711 Printer is down' }).closest('ul')).toHaveAttribute('aria-busy', 'true');
   await waitFor(() => expect(fetch.mock.calls.some(([u]) => u.includes('search=Printer'))).toBe(true));
   await userEvent.click(await screen.findByRole('button', { name: '#4711 Printer is down' }));
   const first = within(await screen.findByRole('dialog', { name: '#4711 Printer is down' }));

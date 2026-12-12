@@ -19,7 +19,6 @@ export interface TicketQueueFilters {
   mine?: boolean;
   organizationId?: string | null;
   search?: string;
-  organizationId?: string | null;
 }
 
 /**

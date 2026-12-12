@@ -1,13 +1,13 @@
 import { jumpTo } from '../../shared/utils/jumpTo';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { useLocation, useNavigate, useSearchParams } from 'react-router';
-import { Badge, Button, Link, MessageBar, MessageBarBody, Switch, Table, TableBody, TableCell, TableHeader,
+import { Button, Link, MessageBar, MessageBarBody, Switch, Table, TableBody, TableCell, TableHeader,
   TableHeaderCell, TableRow, Text, makeStyles, mergeClasses, tokens, useRestoreFocusTarget } from '@fluentui/react-components';
 import { Add20Regular, Alert16Regular, AlertOn24Regular, Database16Regular, Desktop16Regular, Desktop24Regular, Headset24Regular, Headset16Regular,
   Open16Regular, Send16Regular, Send24Regular } from '@fluentui/react-icons';
 import { h } from '../../app/hearth';
 import { useFlushStyles } from '../billing/flushStyles';
-import { RecordRow } from '../billing/RecordRow';
+import { RecordRow, RowMeta } from '../billing/RecordRow';
 import { useTranslation } from 'react-i18next';
 import { Permissions, useCurrentUser } from '../../auth/CurrentUserContext';
 import { useScrollEdges } from '../../shared/utils/useScrollEdges';

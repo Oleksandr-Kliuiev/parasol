@@ -109,9 +109,16 @@ it('takes minutes and clock times, says what it saves, and names what is wrong o
 });
 
 it('accepts a copied ticket number, rejects scientific notation and resets Atera consent on change', async () => {
-  const fetch = vi.fn(async (url: string, init: RequestInit) => url.includes('/actions/kinds')
-    ? json([{ kind: 'time.record' }]) : init.method === 'POST' ? json({ id: 'time-one' }, 201) : fetchOptions(url));
-  vi.stubGlobal('fetch', fetch); renderTimeEntry(null);
+  const fetch = vi.fn(async (url: string, init: RequestInit) => {
+    if (url.startsWith('/api/v1/service/tickets?')) {
+      const search = new URL(url, 'https://test.invalid').searchParams;
+      return json({ items: [{ externalId: Number(search.get('search')), organizationId: search.get('organizationId'),
+        title: 'Synthetic printer', status: 'Open' }], nextCursor: null, totalCount: 1 });
+    }
+    if (url.includes('/actions/kinds')) return json(url.includes('system=atera') ? [{ system: 'atera', kind: 'time.record' }] : []);
+    return init.method === 'POST' ? json({ id: 'time-one' }, 201) : fetchOptions(url);
+  });
+  vi.stubGlobal('fetch', fetch); renderTimeEntry(null, ['time.own', 'service.read']);
   await userEvent.click(await screen.findByRole('combobox', { name: 'Organization' }));
   await userEvent.click(await screen.findByRole('option', { name: 'Synthetic customer' }));
   const ticket = screen.getByRole('textbox', { name: 'Ticket' });
@@ -121,7 +128,7 @@ it('accepts a copied ticket number, rejects scientific notation and resets Atera
   change('701');
   await userEvent.click(await screen.findByRole('checkbox', { name: 'Also record in Atera' }));
   change('#4711');
-  expect(screen.getByRole('checkbox', { name: 'Also record in Atera' })).not.toBeChecked();
+  expect(await screen.findByRole('checkbox', { name: 'Also record in Atera' })).not.toBeChecked();
   await userEvent.click(screen.getByRole('button', { name: 'Register hours' }));
   expect(JSON.parse(saves(fetch)[0]![1].body as string)).toMatchObject({ externalTicketId: 4711 });
 });
