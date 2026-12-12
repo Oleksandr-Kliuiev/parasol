@@ -76,7 +76,7 @@ public sealed record ActivityDto(
 
 public sealed record ActivityQuery(
     Guid? OrganizationId, Guid? OpportunityId, Guid? ContractId, ActivityType? Type, bool MineOnly, bool OpenOnly,
-    int? Limit = null, string? Cursor = null, Guid? ActivityId = null);
+    int? Limit = null, string? Cursor = null, Guid? ActivityId = null, string? Search = null);
 
 internal sealed class ActivityService(
     ActivitiesDbContext db,
@@ -86,6 +86,18 @@ internal sealed class ActivityService(
     OutlookService outlook,
     TimeProvider time)
 {
+    /// <summary>A My day link may point beyond the loaded pages. Never disclose why it is unavailable.</summary>
+    public async Task<Result<ActivityDto>> GetPersonalOpenAsync(Guid id, CancellationToken ct)
+    {
+        if (currentUser.UserId is not { } employee ||
+            await db.Activities.SingleOrDefaultAsync(a => a.Id == id && a.AssigneeId == employee && a.Status == ActivityStatus.Open, ct)
+                is not { } activity ||
+            await customers.GetOrganizationAsync(activity.OrganizationId, ct) is null)
+            return Error.NotFound("ACT_NOT_FOUND", "Open activity not found.");
+
+        return (await ToDtosAsync([activity], ct))[0];
+    }
+
     /// <summary>
     /// One page of the timeline — open items first by due date, then everything newest first — and how many the filter matches
     /// (DEV-12). The cursor carries the whole sort key, so a page continues exactly where the previous one ended.
@@ -131,13 +143,36 @@ internal sealed class ActivityService(
 
         if (query.MineOnly)
         {
-            var userId = currentUser.UserId;
+            if (currentUser.UserId is not { } userId)
+                return new PagedResult<ActivityDto>([], null, 0);
             activities = activities.Where(a => a.AssigneeId == userId);
         }
 
         if (query.OpenOnly)
         {
             activities = activities.Where(a => a.Status == ActivityStatus.Open);
+        }
+
+        if (!string.IsNullOrWhiteSpace(query.Search))
+        {
+            if (!query.MineOnly || !query.OpenOnly)
+                return Error.Validation("ACT_SEARCH_SCOPE_REQUIRED", "Search is available for your open activities.");
+            var words = query.Search.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
+            if (query.Search.Length > 160 || words.Length > 5)
+                return Error.Validation("ACT_SEARCH_TOO_LONG", "Enter up to five words and 160 characters.");
+
+            // A customer name alone is useful here. Only resolve customers in this queue, without the global
+            // search's cap on common names. Keep the activity rows, count and paging in SQL.
+            var organizations = await activities.Select(a => a.OrganizationId).Distinct().ToListAsync(ct);
+            var names = await customers.GetOrganizationNamesAsync(organizations, ct);
+            foreach (var word in words.Distinct(StringComparer.OrdinalIgnoreCase))
+            {
+                var ids = names.Where(pair => pair.Value.Contains(word, StringComparison.OrdinalIgnoreCase))
+                    .Select(pair => pair.Key).ToArray();
+                activities = ids.Length == 0
+                    ? activities.Where(a => a.Subject.Contains(word))
+                    : activities.Where(a => a.Subject.Contains(word) || EF.Parameter(ids).Contains(a.OrganizationId));
+            }
         }
 
         if (query.ActivityId is not null)

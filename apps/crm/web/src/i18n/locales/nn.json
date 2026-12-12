@@ -454,6 +454,10 @@
       "HourBankLow": "Lite att på klippekort: {{name}}"
     },
     "myTasks": "Mine oppgåver",
+    "taskSearch": "Søk etter oppgåve eller kunde",
+    "clearTaskSearch": "Tøm oppgåvesøket",
+    "taskSearchLimit": "Skriv inn opptil fem ord og 160 teikn.",
+    "noTaskMatches": "Ingen opne oppgåver passar til søket. Prøv eit anna namn eller tøm søket.",
     "myTasksEmpty": "Ingenting er tildelt deg no.",
     "refreshMyTasks": "Oppdater mine oppgåver",
     "myTasksReadFailed": "Oppgåvene dine kunne ikkje lesast. Ingen tidlegare oppgåver blir viste. Oppdater for å prøve igjen.",
@@ -520,7 +524,10 @@
       "noDescription": "Inga skildring.",
       "openInCard": "Opne i aktivitetane til kunden",
       "gone": "Oppgåva er ikkje i den opne lista di",
-      "goneNote": "Oppgåva er ikkje blant dei opne oppgåvene dine i siste lesing: ho kan vere fullført, gitt til ein annan eller ikkje lasta enno. Oppdater lista eller opne aktivitetane til kunden.",
+      "goneNote": "Oppgåva kan vere fullført, tildelt ein annan eller fjerna.",
+      "failed": "Klarte ikkje å hente oppgåva",
+      "invalid": "Ugyldig oppgåvelenkje",
+      "invalidNote": "Vel ei oppgåve frå lista di eller sjekk lenkja.",
       "noDue": "Ingen frist",
       "markDone": "Merk som utført"
     },

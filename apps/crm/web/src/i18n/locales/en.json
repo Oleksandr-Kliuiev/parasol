@@ -454,6 +454,10 @@
       "HourBankLow": "Low hour bank: {{name}}"
     },
     "myTasks": "My tasks",
+    "taskSearch": "Search by task or customer",
+    "clearTaskSearch": "Clear task search",
+    "taskSearchLimit": "Enter up to five words and 160 characters.",
+    "noTaskMatches": "No open tasks match. Try another name or clear the search.",
     "myTasksEmpty": "Nothing assigned to you right now.",
     "refreshMyTasks": "Refresh my tasks",
     "myTasksReadFailed": "Your tasks could not be read. No previous tasks are shown. Refresh to try again.",
@@ -520,7 +524,10 @@
       "noDescription": "No description.",
       "openInCard": "Open in the customer's activities",
       "gone": "Task not in your open list",
-      "goneNote": "This task is not among your open tasks as last read: it may be done, reassigned or not loaded yet. Refresh the list or open the customer's activities.",
+      "goneNote": "This task may be completed, reassigned or removed.",
+      "failed": "Could not load the task",
+      "invalid": "Invalid task link",
+      "invalidNote": "Select a task from your list or check the link.",
       "noDue": "No due date",
       "markDone": "Mark as done"
     },

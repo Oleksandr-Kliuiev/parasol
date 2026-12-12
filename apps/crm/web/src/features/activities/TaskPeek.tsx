@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react';
-import { Button, DrawerBody, DrawerHeader, DrawerHeaderTitle, OverlayDrawer, Text, makeStyles } from '@fluentui/react-components';
+import { Button, DrawerBody, DrawerHeader, DrawerHeaderTitle, OverlayDrawer, Spinner, Text, makeStyles } from '@fluentui/react-components';
 import { ArrowRight16Regular, Dismiss24Regular } from '@fluentui/react-icons';
 import { useTranslation } from 'react-i18next';
 import { h } from '../../app/hearth';
@@ -24,24 +24,27 @@ const useStyles = makeStyles({
 
 /**
  * One of my open tasks in a side panel (UX 2026, В5): what the row leaves out (description, contact, place, who created
- * it) and the row's own actions, with the way to the customer's full timeline. It shows the task as the list last read
- * it; a task the list no longer holds is said to be gone from it, not looked up again here.
+ * it) and the row's own actions, with the way to the customer's full timeline.
  */
-export function TaskPeek({ activity, open, onClose, actions }: {
+export function TaskPeek({ activity, open, loading, invalid, onRetry, onClose, actions }: {
   activity: Activity | null; open: boolean; onClose: () => void; actions?: ReactNode;
+  loading: boolean; invalid: boolean; onRetry?: () => void;
 }) {
   const styles = useStyles();
   const { t } = useTranslation();
+  const title = activity?.subject ?? (loading ? t('common.loading') : onRetry ? t('myDay.taskPeek.failed')
+    : invalid ? t('myDay.taskPeek.invalid') : t('myDay.taskPeek.gone'));
   return (
     <OverlayDrawer className={styles.drawer} position="end" open={open} onOpenChange={(_, data) => { if (!data.open) onClose(); }}
-      aria-label={activity ? activity.subject : t('myDay.taskPeek.gone')}>
+      aria-label={title}>
       <DrawerHeader>
         <DrawerHeaderTitle action={<Button appearance="subtle" icon={<Dismiss24Regular />} aria-label={t('common.close')} onClick={onClose} />}>
-          {activity ? activity.subject : t('myDay.taskPeek.gone')}
+          <span aria-live="polite">{title}</span>
         </DrawerHeaderTitle>
       </DrawerHeader>
       <DrawerBody className={styles.body}>
-        {!activity ? <Text block>{t('myDay.taskPeek.goneNote')}</Text> : <>
+        {loading ? <Spinner size="small" /> : onRetry ? <Button onClick={onRetry}>{t('common.retry')}</Button>
+          : !activity ? <Text block>{t(invalid ? 'myDay.taskPeek.invalidNote' : 'myDay.taskPeek.goneNote')}</Text> : <>
           {/* The facts a task always has, then the optional ones only when set: no rows of dashes. */}
           <DetailList className={styles.facts} items={[
             { label: t('myDay.taskPeek.customer'), value: <AppLink to={`/organizations/${activity.organizationId}`}>{activity.organizationName}</AppLink> },

@@ -46,9 +46,14 @@ public static class ActivitiesModule
                 if (http.Query.ContainsKey(nameof(p.ActivityId)) && p.ActivityId is null)
                     return Error.Validation("ACT_SELECTION_SCOPE_REQUIRED", "Select an activity within its customer.").ToProblem();
                 return (await service.ListAsync(
-                    new ActivityQuery(p.OrganizationId, p.OpportunityId, p.ContractId, p.Type, p.Mine ?? false, p.Open ?? false, p.Limit, p.Cursor, p.ActivityId), ct))
+                    new ActivityQuery(p.OrganizationId, p.OpportunityId, p.ContractId, p.Type, p.Mine ?? false, p.Open ?? false,
+                        p.Limit, p.Cursor, p.ActivityId, p.Search), ct))
                     .ToHttpResult(Results.Ok);
             })
+            .RequirePermission(Permissions.ActivitiesRead);
+
+        group.MapGet("/personal/{id:guid}", async (Guid id, ActivityService service, CancellationToken ct) =>
+                (await service.GetPersonalOpenAsync(id, ct)).ToHttpResult(Results.Ok))
             .RequirePermission(Permissions.ActivitiesRead);
 
         group.MapPost("/", async (ActivityRequest request, ActivityService service, CancellationToken ct) =>
@@ -130,4 +135,5 @@ public sealed record ActivityParameters(
     [FromQuery] bool? Open,
     [FromQuery] int? Limit,
     [FromQuery] string? Cursor,
-    [FromQuery] Guid? ActivityId);
+    [FromQuery] Guid? ActivityId,
+    [FromQuery] string? Search);

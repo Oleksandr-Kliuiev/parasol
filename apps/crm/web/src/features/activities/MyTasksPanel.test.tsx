@@ -201,27 +201,119 @@ it('does not check a list that failed to read, which only the person recovers', 
 });
 
 it('opens a task in a side panel with its own address, with what the row leaves out, and Back closes it', async () => {
-  const described = syntheticActivity('task-three', { body: 'Synthetic note: replace the UPS battery', hasTechnicalSource: false,
+  const described = syntheticActivity('33af64f5-16f9-4ec2-9517-fd137f100010', { body: 'Synthetic note: replace the UPS battery', hasTechnicalSource: false,
     contactName: 'Synthetic contact', priority: 'High', createdBy: { id: 'u9', name: 'Synthetic lead' } });
   vi.stubGlobal('fetch', vi.fn(async () => result([described])));
   const { router } = renderRoutes([page(<MyTasksPanel />)], '/', testUser(permissions));
   await userEvent.click(await screen.findByRole('button', { name: `Details of ${described.subject}` }));
   const panel = await screen.findByRole('dialog', { name: described.subject });
-  expect(router.state.location.search).toBe('?task=task-three');
+  expect(router.state.location.search).toBe(`?task=${described.id}`);
   expect(within(panel).getByText('Synthetic note: replace the UPS battery')).toBeVisible();
   expect(within(panel).getByText('Synthetic contact')).toBeVisible();
   expect(within(panel).getByText('High')).toBeVisible();
-  expect(within(panel).getByRole('link', { name: "Open in the customer's activities" })).toHaveAttribute('href', '/organizations/customer-one?tab=activities&activityId=task-three');
+  expect(within(panel).getByRole('link', { name: "Open in the customer's activities" })).toHaveAttribute('href', `/organizations/customer-one?tab=activities&activityId=${described.id}`);
   expect(within(panel).getByRole('button', { name: `Mark as done: ${described.subject}` })).toBeVisible();
   await act(async () => { await router.navigate(-1); });
   await waitFor(() => expect(screen.queryByRole('dialog', { name: described.subject })).not.toBeInTheDocument());
   expect(router.state.location.search).toBe('');
 });
 
-it('says a task that is not in the open list is not there instead of reading it again', async () => {
+it('rejects an invalid task address without requesting an unrelated task', async () => {
   const fetch = vi.fn(async () => result([first])); vi.stubGlobal('fetch', fetch);
   renderRoutes([page(<MyTasksPanel />)], '/?task=missing-task', testUser(permissions));
-  const panel = await screen.findByRole('dialog', { name: 'Task not in your open list' });
-  expect(within(panel).getByText(/may be done, reassigned or not loaded yet/)).toBeVisible();
+  const panel = await screen.findByRole('dialog', { name: 'Invalid task link' });
+  expect(within(panel).getByText(/check the link/)).toBeVisible();
   expect(fetch).toHaveBeenCalledTimes(1);
+});
+
+const searchBox = () => screen.getByRole('searchbox', { name: 'Search by task or customer' });
+const linked = syntheticActivity('09c04c87-4e40-4f06-a198-a9ef4b5810db', { body: 'Synthetic work instructions' });
+
+it('pages within a search, keeps the full tile count and restores the unfiltered queue with Escape', async () => {
+  const summary = vi.fn();
+  const fetch = vi.fn(async (url: string) => {
+    if (!url.includes('search=')) return result([first], 'all', 23);
+    return url.includes('cursor=') ? result([linked], null, 2) : result([second], 'next', 2);
+  });
+  vi.stubGlobal('fetch', fetch);
+  const { router } = renderRoutes([page(<MyTasksPanel onSummary={summary} />)], '/', testUser(permissions));
+  await screen.findByText('Showing 1 of 23');
+  await userEvent.type(searchBox(), '  A&B fjord ');
+  expect(screen.queryByText(first.subject)).not.toBeInTheDocument();
+  await screen.findByText('Showing 1 of 2');
+  await userEvent.click(screen.getByRole('button', { name: 'Load more' }));
+  expect(await screen.findByText('Showing 2 of 2')).toBeVisible();
+  expect(fetch.mock.calls.at(-1)![0]).toBe('/api/v1/activities/?mine=true&open=true&limit=10&cursor=next&search=A%26B+fjord');
+  expect(summary).toHaveBeenLastCalledWith(expect.objectContaining({ total: 23, failed: false }));
+  expect(router.state.location.search).toBe('');
+  searchBox().focus(); await userEvent.keyboard('{Escape}');
+  expect(searchBox()).toHaveFocus(); expect(searchBox()).toHaveValue('');
+  expect(screen.getByText('Showing 1 of 23')).toBeVisible();
+  expect(screen.queryByText(linked.subject)).not.toBeInTheDocument();
+});
+
+it('updates both the search and the overall total on explicit refresh', async () => {
+  let total = 20; const summary = vi.fn();
+  vi.stubGlobal('fetch', vi.fn(async (url: string) => url.includes('search=')
+    ? result(total === 20 ? [] : [second]) : result([first], 'next', total)));
+  renderRoutes([page(<MyTasksPanel onSummary={summary} />)], '/', testUser(permissions));
+  await screen.findByText('Showing 1 of 20');
+  fireEvent.change(searchBox(), { target: { value: 'assigned' } });
+  await screen.findByText(/No open tasks match/);
+  total = 21; await userEvent.click(refresh());
+  await screen.findByText(second.subject);
+  await waitFor(() => expect(summary).toHaveBeenLastCalledWith(expect.objectContaining({ total: 21 })));
+  expect(searchBox()).toHaveValue('assigned');
+  await userEvent.click(screen.getByRole('button', { name: 'Clear task search' }));
+  expect(await screen.findByText('Showing 1 of 21')).toBeVisible();
+});
+
+it('aborts old searches and distinguishes invalid input, no matches and a failed search', async () => {
+  let finish!: (value: Response) => void; let signal!: AbortSignal;
+  const fetch = vi.fn(async (url: string, init: RequestInit) => {
+    if (url.includes('search=old')) { signal = init.signal as AbortSignal; return new Promise<Response>(resolve => { finish = resolve; }); }
+    if (url.includes('search=fail')) return response({}, 503);
+    return url.includes('search=') ? result([]) : result();
+  });
+  vi.stubGlobal('fetch', fetch); render(); await screen.findByText(first.subject);
+  const change = (value: string) => fireEvent.change(searchBox(), { target: { value } });
+  change('a b c d e f'); expect(searchBox()).toHaveAttribute('aria-invalid', 'true'); expect(fetch).toHaveBeenCalledTimes(1);
+  change('old'); await waitFor(() => expect(signal).toBeDefined());
+  change('new'); await waitFor(() => expect(signal.aborted).toBe(true));
+  await screen.findByText(/No open tasks match/);
+  await act(async () => finish(result([second])));
+  expect(screen.queryByText(second.subject)).not.toBeInTheDocument();
+  expect(screen.queryByText('Nothing assigned to you right now.')).not.toBeInTheDocument();
+  change('fail'); expect(await screen.findByText(failure)).toBeVisible();
+  expect(screen.queryByText(/No open tasks match/)).not.toBeInTheDocument();
+});
+
+it('retries the exact link after a read failure without walking the queue or exposing stale actions', async () => {
+  let failed = true;
+  const fetch = vi.fn(async (url: string) => url.includes('/personal/')
+    ? failed ? response({ detail: 'synthetic-private' }, 503) : response(linked) : result([first], 'unread', 50));
+  vi.stubGlobal('fetch', fetch);
+  renderRoutes([page(<MyTasksPanel />)], '/?task=' + linked.id.toUpperCase(), testUser(permissions));
+  const error = await screen.findByRole('dialog', { name: 'Could not load the task' });
+  expect(within(error).queryByText('synthetic-private')).not.toBeInTheDocument();
+  expect(within(error).queryByRole('link')).not.toBeInTheDocument();
+  failed = false; await userEvent.click(within(error).getByRole('button', { name: 'Try again' }));
+  const panel = await screen.findByRole('dialog', { name: linked.subject });
+  expect(within(panel).getByText(linked.body!)).toBeVisible();
+  expect(fetch.mock.calls.map(([url]) => url)).toEqual(['/api/v1/activities/?mine=true&open=true&limit=10',
+    ...Array<string>(2).fill('/api/v1/activities/personal/' + linked.id)]);
+});
+
+it.each(['missing', 'other', 'closed', 'wrong-id'])('withholds the linked task and its controls when %s', async reason => {
+  const fetch = vi.fn(async (url: string) => {
+    if (!url.includes('/personal/')) return result([first], 'next', 20);
+    if (reason === 'missing') return response({}, 404);
+    return response({ ...linked, ...({ other: { assignee: { id: 'another' } }, closed: { status: 'Done' }, 'wrong-id': { id: 'another' } }[reason]) });
+  });
+  vi.stubGlobal('fetch', fetch); renderRoutes([page(<MyTasksPanel />)], '/?task=' + linked.id, testUser(permissions));
+  const panel = await screen.findByRole('dialog', { name: 'Task not in your open list' });
+  expect(within(panel).getByText(/completed, reassigned or removed/)).toBeVisible();
+  expect(within(panel).queryByText(linked.body!)).not.toBeInTheDocument();
+  expect(within(panel).queryByRole('link')).not.toBeInTheDocument();
+  expect(fetch).toHaveBeenCalledTimes(2);
 });

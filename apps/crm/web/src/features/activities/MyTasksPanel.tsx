@@ -1,6 +1,6 @@
-import { Button, MessageBar, MessageBarActions, MessageBarBody, Spinner, Text, makeStyles, tokens } from '@fluentui/react-components';
+import { Button, MessageBar, MessageBarActions, MessageBarBody, SearchBox, Spinner, Text, makeStyles, tokens } from '@fluentui/react-components';
 import { ArrowClockwise16Regular, CheckmarkCircle20Regular, Info20Regular, TaskListSquareLtr16Regular, TaskListSquareLtr24Regular } from '@fluentui/react-icons';
-import { useEffect, useRef } from 'react';
+import { useEffect, useId, useRef } from 'react';
 import { useLocation, useNavigate, useSearchParams } from 'react-router';
 import { useTranslation } from 'react-i18next';
 import { AppLink } from '../../shared/components/AppLink';
@@ -10,9 +10,12 @@ import { ListFooter } from '../../shared/components/ListFooter';
 import { useNotify } from '../../shared/components/useNotify';
 import { errorMessage } from '../../shared/utils/errors';
 import { formatDateTime, formatReadAt, todayIso } from '../../shared/utils/format';
+import { useDebouncedValue } from '../../shared/utils/useDebouncedValue';
+import { useListState } from '../../shared/utils/useListReturn';
 import { useActivityActions } from './api';
 import { Permissions, useCurrentUser } from '../../auth/CurrentUserContext';
 import { usePersonalTasks } from './usePersonalTasks';
+import { usePersonalTaskLink } from './usePersonalTaskLink';
 import { activityUrl } from './activityNavigation';
 import { TaskSourceButton } from './TaskSourceButton';
 import type { Activity } from './types';
@@ -22,6 +25,7 @@ import { TaskTicketButton } from './TaskTicketButton';
 import { TaskPeek } from './TaskPeek';
 
 const useStyles = makeStyles({
+  search: { width: '100%', minWidth: 0, maxWidth: '100%', marginBottom: tokens.spacingVerticalS },
   list: { listStyle: 'none', margin: 0, padding: 0 },
   row: {
     display: 'flex',
@@ -70,24 +74,39 @@ function PersonalTasks({ employeeId, permissionsKey, canWrite, onSummary }: Summ
   const notify = useNotify();
   const actions = useActivityActions();
   const status = useActivityStatusCommands(actions);
-  // The ten due first, and the rest on request: the panel says how many open tasks there are (DEV-12).
-  const tasks = usePersonalTasks(employeeId, permissionsKey);
+  // Keep My day's total and the unfiltered position independent of the search results.
+  const [input, setInput] = useListState('personalTaskSearch', '');
+  const search = input.trim();
+  const debounced = useDebouncedValue(search);
+  const invalid = search.length > 160 || search.split(/\s+/).length > 5;
+  const hint = useId();
+  const waiting = Boolean(search) && !invalid && search !== debounced;
+  const all = usePersonalTasks(employeeId, permissionsKey, '', !search);
+  const matches = usePersonalTasks(employeeId, permissionsKey, search && !waiting && !invalid ? search : null);
+  const tasks = search ? matches : all;
+  const checking = waiting || tasks.checking;
   const data = tasks.items;
-  const failed = Boolean(tasks.error); const total = tasks.total;
+  const failed = Boolean(all.error); const total = all.total;
   useEffect(() => { onSummary?.({ employeeId, permissionsKey, total, failed }); }, [employeeId, permissionsKey, onSummary, total, failed]);
   const today = todayIso();
   const active = useRef(false);
   const refreshButton = useRef<HTMLButtonElement>(null);
   useEffect(() => { active.current = true; return () => { active.current = false; }; }, []);
+  const refreshTasks = () => {
+    if (checking || invalid) return;
+    status.clearConflicts();
+    tasks.refresh();
+    if (search) all.refresh();
+  };
   const refreshAfterTicket = () => {
-    status.clearConflicts(); tasks.refresh();
+    refreshTasks();
     queueMicrotask(() => { if (active.current) refreshButton.current?.focus(); });
   };
 
   // The side panel of one task has its own address (?task=), so Back closes it and a link can open it.
   const [params, setParams] = useSearchParams(); const location = useLocation(); const navigate = useNavigate();
-  const peekId = params.get('task');
-  const peeked = peekId ? data.find((activity) => activity.id === peekId) ?? null : null;
+  const peek = usePersonalTaskLink(params, employeeId, permissionsKey, { items: data, checking, revision: tasks.revision });
+  const peeked = peek.activity;
   const openPeek = (id: string) => {
     const next = new URLSearchParams(params); next.set('task', id); setParams(next, { state: { taskPeek: true } });
   };
@@ -96,16 +115,22 @@ function PersonalTasks({ employeeId, permissionsKey, canWrite, onSummary }: Summ
     const next = new URLSearchParams(params); next.delete('task'); setParams(next, { replace: true });
   };
 
+  const currentPeek = useRef<string | null>(null);
+  useEffect(() => { currentPeek.current = params.get('task'); }, [params]);
   const complete = async (activity: Activity) => {
     const outcome = await status.run('complete', activity);
     if (!active.current) return;
-    if (outcome.kind === 'success') notify(t('activities.completedNamed', { subject: activity.subject }));
+    if (outcome.kind === 'success') {
+      notify(t('activities.completedNamed', { subject: activity.subject }));
+      if (currentPeek.current?.toLowerCase() === activity.id) closePeek();
+    }
     else if (outcome.kind === 'error') notify(t('errors.generic'), 'error', errorMessage(outcome.error, t));
   };
 
   // The same actions in the row and in the side panel: the alert it was made from, the ticket and its hours, done.
   // In the side panel there is room for the word next to the done mark.
   const actionsOf = (activity: Activity, labelled = false) => <>
+    {labelled && status.isStale(activity) && <ActivityStatusFeedback activity={activity} />}
     <TaskSourceButton activity={activity} />
     <TaskTicketButton activity={activity} onCloseAfterChange={refreshAfterTicket} />
     {canWrite && <Button
@@ -124,18 +149,24 @@ function PersonalTasks({ employeeId, permissionsKey, canWrite, onSummary }: Summ
     <Panel title={t('myDay.myTasks')} icon={<TaskListSquareLtr16Regular />} actions={<>
       {tasks.readAt !== null && <Text className={styles.readAt}>{t('myDay.tasksReadAt', { time: formatReadAt(new Date(tasks.readAt).toISOString()) })}</Text>}
       <Button ref={refreshButton} size="small" icon={<ArrowClockwise16Regular />}
-        aria-label={t('myDay.refreshMyTasks')} disabled={tasks.checking} disabledFocusable={tasks.checking}
-        onClick={() => { status.clearConflicts(); tasks.refresh(); }}>{t('common.refresh')}</Button>
+        aria-label={t('myDay.refreshMyTasks')} disabled={checking || invalid} disabledFocusable={checking || invalid}
+        onClick={refreshTasks}>{t('common.refresh')}</Button>
     </>}>
-      {tasks.checking && <Spinner size="small" label={t('common.loading')} />}
+      <SearchBox className={styles.search} value={input} onChange={(_, value) => setInput(value.value)}
+        placeholder={t('myDay.taskSearch')} aria-label={t('myDay.taskSearch')} dismiss={{ 'aria-label': t('myDay.clearTaskSearch') }}
+        aria-invalid={invalid} aria-describedby={invalid ? hint : undefined}
+        onKeyDown={event => { if (event.key === 'Escape' && input) { event.stopPropagation(); setInput(''); } }} />
+      {invalid && <Text id={hint} role="status">{t('myDay.taskSearchLimit')}</Text>}
+      {checking && <Spinner size="small" label={t('common.loading')} />}
       {/* A later count differs from the list shown: say so and leave the refresh to the person (M17 keeps the rows). */}
       {tasks.changed && <MessageBar intent="info" className={styles.changed}><MessageBarBody>
         <Text role="status">{t('myDay.tasksChanged')}</Text>
       </MessageBarBody><MessageBarActions>
-        <Button size="small" onClick={() => { status.clearConflicts(); tasks.refresh(); }}>{t('myDay.tasksChangedRefresh')}</Button>
+        <Button size="small" onClick={refreshTasks}>{t('myDay.tasksChangedRefresh')}</Button>
       </MessageBarActions></MessageBar>}
       {Boolean(tasks.error) && <MessageBar intent="error"><MessageBarBody><Text role="status">{t('myDay.myTasksReadFailed')}</Text></MessageBarBody></MessageBar>}
-      {!tasks.checking && !tasks.error && data.length === 0 && <EmptyState compact icon={<TaskListSquareLtr24Regular />} message={t('myDay.myTasksEmpty')} />}
+      {!checking && !invalid && !tasks.error && data.length === 0 && <div role="status"><EmptyState compact icon={<TaskListSquareLtr24Regular />}
+        message={t(search ? 'myDay.noTaskMatches' : 'myDay.myTasksEmpty')} /></div>}
       <ul key={tasks.revision} className={styles.list}>
         {data.map((activity, index) => (
           <li key={activity.id} className={styles.row}>
@@ -162,7 +193,7 @@ function PersonalTasks({ employeeId, permissionsKey, canWrite, onSummary }: Summ
         ))}
       </ul>
       <ListFooter shown={data.length} total={tasks.total} hasMore={tasks.hasMore} loading={tasks.loadingMore} onMore={() => void tasks.loadMore()} />
-      <TaskPeek open={Boolean(peekId) && !tasks.checking} activity={peeked} onClose={closePeek} actions={peeked && actionsOf(peeked, true)} />
+      <TaskPeek {...peek} onClose={closePeek} actions={peeked && actionsOf(peeked, true)} />
     </Panel>
   );
 }
