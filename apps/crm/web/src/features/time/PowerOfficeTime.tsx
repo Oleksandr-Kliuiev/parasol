@@ -32,7 +32,7 @@ const useStyles = makeStyles({
 const isEntryId = (id: string) => /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(id);
 const base = (id: string) => '/api/v1/time/poweroffice/' + encodeURIComponent(id) + '/';
 
-export function PowerOfficeDialog({ selected, clear, onLocate }: { selected: string | null; clear: () => void; onLocate?: (date: string) => void }) {
+export function PowerOfficeDialog({ selected, clear, onLocate }: { selected: string | null; clear: (entryId: string | null) => void; onLocate?: (date: string) => void }) {
   const [params, setParams] = useSearchParams();
   const returned = params.get('powerOffice');
   const entry = returned || selected;
@@ -43,18 +43,13 @@ export function PowerOfficeDialog({ selected, clear, onLocate }: { selected: str
   };
   const close = () => {
     setEdited(false);
-    if (entry) window.setTimeout(() => {
-      const row = document.getElementById('go-' + entry);
-      row?.focus();
-      row?.scrollIntoView?.({ block: 'center' });
-    }, 300);
     if (returned) {
       // Closing the review with Escape or the backdrop must release the same grant as Cancel.
       // The BFF protects already accepted commands until the worker has consumed their review.
       abandon();
       const next = new URLSearchParams(params); next.delete('powerOffice'); setParams(next, { replace: true });
     }
-    clear();
+    clear(entry && isEntryId(entry) ? entry : null);
   };
   return <DraftDialog open={Boolean(entry)} dirty={edited} onAbandon={abandon} onDismiss={close}>
     {entry && <PowerOfficeTime key={user.id + entry} entryId={entry} resume={Boolean(returned)}

@@ -9,7 +9,7 @@ const entryId = '2237000f-19dd-446a-ae57-47d02dd6e631';
 const preview = 'Synthetic customer · Ordinary · 0.75 h · NOK 750/h';
 const request = { system: 'poweroffice', kind: 'time.record', targetType: 'time-entry', targetId: entryId, parameters: { reviewId: 'review' } };
 const json = (data: unknown) => new Response(JSON.stringify(data), { headers: { 'Content-Type': 'application/json' } });
-function open() {
+function open(clear: (id: string | null) => void = () => undefined) {
   const fetch = vi.fn(async (url: string, init: RequestInit) => {
     if (url.includes('/time/entries?')) return json({ items: [
       { id: 'unrelated', organizationName: 'Other AS', workDate: '2026-12-12', hours: 0.75 },
@@ -23,7 +23,7 @@ function open() {
     return json({});
   });
   vi.stubGlobal('fetch', fetch);
-  renderRoutes([page(<PowerOfficeDialog selected={null} clear={() => undefined} />)], '/?powerOffice=' + entryId, testUser(['time.own']));
+  renderRoutes([page(<PowerOfficeDialog selected={null} clear={clear} />)], '/?powerOffice=' + entryId, testUser(['time.own']));
   return fetch;
 }
 
@@ -48,10 +48,12 @@ it('shows the original preview and accepts only an explicit confirmation with no
   expect(String(sends()[0]![1].body)).not.toContain('Private');
 });
 
-it('does not submit anything on cancel', async () => {
-  const fetch = open();
+it('returns the saved row to the timesheet without submitting on cancel', async () => {
+  const clear = vi.fn();
+  const fetch = open(clear);
   await screen.findByRole('combobox', { name: /PowerOffice activity/ });
   await userEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+  expect(clear).toHaveBeenCalledExactlyOnceWith(entryId);
   expect(fetch.mock.calls.some(([url]) => url.endsWith('/actions') || url.endsWith('/prepare'))).toBe(false);
   expect(fetch.mock.calls.some(([url]) => url.endsWith('/cancel'))).toBe(true);
 });

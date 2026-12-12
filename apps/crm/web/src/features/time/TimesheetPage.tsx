@@ -87,11 +87,15 @@ export function TimesheetPage() {
     ? data.items.filter(e => e.workDate === today).reduce((total, e) => total + e.hours, 0) : undefined;
   useEffect(() => {
     if (!target || !data) return;
-    const element = document.getElementById(target);
+    const element = document.getElementById(target) ??
+      (target.startsWith('go-') ? document.getElementById('entry-' + target.slice(3)) : null);
     if (!element) return;
+    const origin = document.activeElement;
     const timer = window.setTimeout(() => {
-      element.focus();
-      element.scrollIntoView?.({ block: 'center' });
+      if (element.isConnected && (document.activeElement === origin || document.activeElement === document.body)) {
+        element.focus();
+        element.scrollIntoView?.({ block: 'center' });
+      }
       setTarget('');
     }, 260);
     return () => window.clearTimeout(timer);
@@ -182,7 +186,10 @@ export function TimesheetPage() {
         onConfirm={() => void remove()} onCancel={() => { setRemoving(null); actions.remove.reset(); }}>
         {t('time.deleteBody')}
       </ConfirmDialog>
-      <PowerOfficeDialog onLocate={locate} selected={goEntry} clear={() => setGoEntry(null)} />
+      <PowerOfficeDialog onLocate={locate} selected={goEntry} clear={(id) => {
+        setGoEntry(null);
+        if (id) setTarget('go-' + id);
+      }} />
       <TimeEntryDialogHost onSaved={(_, id, day) => { locate(day); setTarget('entry-' + id); }} open={dialog !== null} entry={shown?.entry} defaultDate={shown?.date} onClose={() => setDialog(null)} />
       <ActionDialog
         request={recording ? { system: 'atera', kind: 'time.record', targetType: 'time-entry', targetId: recording.id, parameters: {} } : null}
