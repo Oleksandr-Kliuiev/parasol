@@ -192,7 +192,7 @@ describe('alert queue', () => {
     expect(screen.queryByRole('table')).not.toBeInTheDocument();
   });
 
-  it('keeps the assign dialog and its answer while the list reloads for a new search, then focuses the task in the row', async () => {
+  it.each([true, false])('restores the task link when the search returns before closing the assignment dialog: %s', async (beforeClose) => {
     let release: () => void = () => {};
     const searched = new Promise<void>((resolve) => { release = resolve; });
     const made = { ...task, id: 't2', subject: 'Check the backup' };
@@ -214,21 +214,27 @@ describe('alert queue', () => {
     });
     render();
     await screen.findByRole('table', { name: 'Alerts' });
-    await userEvent.click(screen.getByRole('button', { name: 'Assign Backup is late' }));
+    // Type before opening the modal. The debounced read arrives while the dialog is open.
+    const assign = screen.getByRole('button', { name: 'Assign Backup is late' });
+    fireEvent.change(screen.getByRole('searchbox', { name: 'Search title or device' }), { target: { value: 'Backup' } });
+    await userEvent.click(assign);
     const dialog = await screen.findByRole('dialog', { name: 'Assign alert' });
     await waitFor(() => expect(within(dialog).getByRole('textbox', { name: 'Task subject' })).toHaveValue('Backup is late'));
-    // A search typed just before the dialog opened reaches the list while the dialog is open (no click outside the modal). The
-    // modal hides the page from the accessibility tree a moment after it opens, so a slow run finds the box only with hidden: true.
-    fireEvent.change(screen.getByRole('searchbox', { name: 'Search title or device', hidden: true }), { target: { value: 'Backup' } });
     // The page behind the modal is hidden from the accessibility tree, so the list is looked up with hidden: true.
     // It keeps its rows, marked busy, until the search's answer is there.
     await waitFor(() => expect(screen.getByRole('table', { name: 'Alerts', hidden: true }).closest('[aria-busy]')).toHaveAttribute('aria-busy', 'true'));
     await userEvent.click(within(dialog).getByRole('button', { name: 'Create task' }));
     expect(await within(dialog).findByText('Task created.')).toBeVisible();
-    release();
-    await waitFor(() => expect(screen.getByRole('table', { name: 'Alerts', hidden: true }).closest('[aria-busy]')).toBeNull());
-    expect(within(dialog).getByText('Task created.')).toBeVisible();
+    if (beforeClose) {
+      release();
+      await waitFor(() => expect(screen.getByRole('table', { name: 'Alerts', hidden: true })).toBeInTheDocument());
+      expect(within(dialog).getByText('Task created.')).toBeVisible();
+    }
     await userEvent.click(within(dialog).getByRole('button', { name: 'Close' }));
+    if (!beforeClose) {
+      await waitFor(() => expect(dialog).not.toBeInTheDocument());
+      release();
+    }
     const taskLink = await screen.findByRole('link', { name: /Ola Tekniker · due .*: task Check the backup/ });
     await waitFor(() => expect(taskLink).toHaveFocus());
   });
@@ -245,4 +251,25 @@ describe('alert queue', () => {
     expect(screen.getByRole('heading', { name: 'No access' })).toBeVisible();
     expect(fetch).not.toHaveBeenCalled();
   });
+});
+
+it('refreshes unchanged alert ids with their current assignments and starts again on page one', async () => {
+  let assigned = false; let continuations = 0;
+  const fetch = stub(url => {
+    if (url.pathname.endsWith('/alerts')) {
+      if (url.searchParams.has('cursor')) { continuations++; return json(alertPage([warning], null, 2)); }
+      return json(alertPage([critical], 'next', 2));
+    }
+    if (url.pathname.endsWith('/lookup')) return json({ items: assigned ? [{ alertId: 'a1', task }] : [] });
+  });
+  render();
+  await screen.findByRole('button', { name: /Assign Disk/ });
+  await userEvent.click(screen.getByRole('button', { name: 'Load more' }));
+  await screen.findByText(warning.title);
+  assigned = true;
+  await userEvent.click(screen.getByRole('button', { name: 'Refresh alerts' }));
+  expect(await screen.findByText(/Ola Tekniker/)).toBeVisible();
+  expect(screen.queryByText(warning.title)).toBeNull();
+  expect(continuations).toBe(1);
+  expect(fetch.mock.calls.filter(([u]) => u.endsWith('/lookup'))).toHaveLength(3);
 });

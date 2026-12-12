@@ -153,6 +153,10 @@ public static class SalesModule
                     new QuoteQuery(p.Search, p.OrganizationId, p.OpportunityId, p.Status, p.Mine ?? false, p.AwaitingApproval ?? false, p.Limit, p.Cursor), ct)))
             .RequirePermission(Permissions.SalesRead);
 
+        group.MapGet("/quotes/receipts/{requestId:guid}", async (Guid requestId, QuoteService service, CancellationToken ct) =>
+                (await service.FindCreatedAsync(requestId, ct)).ToHttpResult(Results.Ok))
+            .RequirePermission(Permissions.SalesRead);
+
         group.MapGet("/quotes/{id:guid}", async (Guid id, QuoteService service, CancellationToken ct) =>
                 (await service.GetAsync(id, ct)).ToHttpResult(Results.Ok))
             .RequirePermission(Permissions.SalesRead);
@@ -182,16 +186,16 @@ public static class SalesModule
             .Validate<QuoteRequest>()
             .RequirePermission(Permissions.SalesWrite);
 
-        group.MapPost("/quotes/{id:guid}/submit", async (Guid id, QuoteService service, CancellationToken ct) =>
-                (await service.SubmitAsync(id, ct)).ToHttpResult(Results.Ok))
+        group.MapPost("/quotes/{id:guid}/submit", async (Guid id, QuoteService service, HttpRequest http, CancellationToken ct) =>
+                (await service.SubmitAsync(id, http.GetIfMatch(), ct)).ToHttpResult(Results.Ok))
             .RequirePermission(Permissions.SalesWrite);
 
         group.MapPost("/quotes/{id:guid}/withdraw", async (Guid id, QuoteService service, CancellationToken ct) =>
                 (await service.WithdrawAsync(id, ct)).ToHttpResult(Results.Ok))
             .RequirePermission(Permissions.SalesWrite);
 
-        group.MapPost("/quotes/{id:guid}/approve", async (Guid id, QuoteService service, CancellationToken ct) =>
-                (await service.ApproveAsync(id, ct)).ToHttpResult(Results.Ok))
+        group.MapPost("/quotes/{id:guid}/approve", async (Guid id, QuoteService service, HttpRequest http, CancellationToken ct) =>
+                (await service.ApproveAsync(id, http.GetIfMatch(), ct)).ToHttpResult(Results.Ok))
             .RequirePermission(Permissions.SalesDiscountApprove);
 
         group.MapPost("/quotes/{id:guid}/reject", async (Guid id, RejectQuoteRequest request, QuoteService service, CancellationToken ct) =>

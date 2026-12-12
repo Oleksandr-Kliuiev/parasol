@@ -4,7 +4,7 @@ import userEvent from '@testing-library/user-event';
 import { allowed, association, auxiliary, json, otherTicket, pageOf, renderTaskTicket, task, ticket } from './taskTicketTestFixture';
 
 afterEach(() => vi.unstubAllGlobals());
-const open = async () => userEvent.click(await screen.findByRole('button', { name: `Service ticket for ${task.subject}` }));
+const open = async () => userEvent.click(await screen.findByRole('button', { name: `Ticket & hours · ${task.subject}` }));
 const writes = (fetch: ReturnType<typeof vi.fn>) => fetch.mock.calls.filter(([, init]) => (init as RequestInit).method === 'PUT');
 const readCount = (fetch: ReturnType<typeof vi.fn>) => fetch.mock.calls.filter(([url, init]) => (url as string).includes('/ticket?') && (init as RequestInit).method === 'GET').length;
 
@@ -20,17 +20,16 @@ it('reads only on demand and never presents loading/error as no association', as
   expect(await screen.findByText('No Service ticket is linked to this task.')).toBeVisible(); expect(fetch).toHaveBeenCalledTimes(2);
 });
 
-it('loads a bounded first page, filters only loaded rows and manually continues without touching Atera', async () => {
+it('loads a bounded first page and manually continues without touching Atera', async () => {
   const fetch = vi.fn(async (url: string, init: RequestInit) => {
     expect(init.method).toBe('GET');
     return url.includes('/ticket?') ? json(association()) : pageOf(url.includes('cursor=') ? [otherTicket] : [ticket], url.includes('cursor=') ? null : 'page-two', 2);
   });
   vi.stubGlobal('fetch', fetch); renderTaskTicket(); await open(); await userEvent.click(await screen.findByRole('button', { name: 'Choose saved ticket' }));
   expect(await screen.findByRole('radio', { name: /#701/ })).toBeEnabled(); expect(screen.getByText('#701 · Synthetic saved ticket')).toBeVisible(); expect(screen.getByText('Showing 1 of 2')).toBeVisible();
-  fireEvent.change(screen.getByRole('textbox', { name: 'Filter loaded tickets' }), { target: { value: '702' } });
-  expect(screen.getByText('No loaded tickets match. Change the filter or load another page.')).toBeVisible(); expect(fetch).toHaveBeenCalledTimes(2);
+  expect(fetch).toHaveBeenCalledTimes(2);
   await userEvent.click(screen.getByRole('button', { name: 'Load more' })); expect(await screen.findByRole('radio', { name: /#702/ })).toBeEnabled(); expect(screen.getByText('#702 · Synthetic second saved ticket')).toBeVisible();
-  expect(screen.queryByRole('radio', { name: /#701/ })).not.toBeInTheDocument();
+  expect(screen.getByText('#701 · Synthetic saved ticket')).toBeVisible();
   expect(fetch.mock.calls[1]![0]).toBe('/api/v1/service/work-tickets?organizationId=customer-one&limit=50');
   expect(fetch.mock.calls[2]![0]).toBe('/api/v1/service/work-tickets?organizationId=customer-one&limit=50&cursor=page-two');
   expect(fetch.mock.calls.every(([, init]) => !init || (init as RequestInit).method === 'GET')).toBe(true);
@@ -40,10 +39,10 @@ it('discards a failed continuation and its selected row, then retries from the f
   const fetch = vi.fn(async (url: string) => url.includes('/ticket?') ? json(association())
     : url.includes('cursor=') ? json({ title: 'Synthetic continuation failed' }, 503) : pageOf([ticket], 'next', 2));
   vi.stubGlobal('fetch', fetch); renderTaskTicket(); await open(); await userEvent.click(await screen.findByRole('button', { name: 'Choose saved ticket' }));
-  await userEvent.click(await screen.findByRole('radio', { name: /#701/ })); expect(screen.getByRole('button', { name: 'Link selected ticket' })).toBeEnabled();
+  await userEvent.click(await screen.findByRole('radio', { name: /#701/ })); expect(screen.getByRole('button', { name: /Link selected ticket/ })).toBeEnabled();
   await userEvent.click(screen.getByRole('button', { name: 'Load more' })); await screen.findByText('Synthetic continuation failed');
   expect(screen.queryByRole('radio')).not.toBeInTheDocument(); expect(screen.queryByText('Showing 1 of 2')).not.toBeInTheDocument();
-  await waitFor(() => expect(screen.getByRole('button', { name: 'Link selected ticket' })).toBeDisabled());
+  await waitFor(() => expect(screen.getByRole('button', { name: /Link selected ticket/ })).toBeDisabled());
   await userEvent.click(screen.getByRole('button', { name: 'Try again' })); await screen.findByRole('radio', { name: /#701/ });
   expect(fetch.mock.calls.at(-1)![0]).not.toContain('cursor=');
 });
@@ -53,7 +52,7 @@ it('uses the displayed ETag for exactly one rapid link submission, then explicit
   const fetch = vi.fn(async (url: string, init: RequestInit) => init.method === 'PUT' ? new Promise<Response>(resolve => { finish = resolve; })
     : url.includes('/ticket?') ? json(saved) : pageOf());
   vi.stubGlobal('fetch', fetch); renderTaskTicket(); await open(); await userEvent.click(await screen.findByRole('button', { name: 'Choose saved ticket' }));
-  await userEvent.click(await screen.findByRole('radio', { name: /#701/ })); const link = screen.getByRole('button', { name: 'Link selected ticket' });
+  await userEvent.click(await screen.findByRole('radio', { name: /#701/ })); const link = screen.getByRole('button', { name: /Link selected ticket/ });
   act(() => { fireEvent.click(link); fireEvent.click(link); }); await waitFor(() => expect(writes(fetch)).toHaveLength(1));
   expect(writes(fetch)[0]![1]).toMatchObject({ headers: { 'If-Match': '"association-version"' }, body: JSON.stringify({ organizationId: task.organizationId, ticketId: ticket.id }) });
   saved = association(ticket, { etag: '"linked-version"' }); await act(async () => finish(json(saved)));
@@ -85,16 +84,53 @@ it.each([
   { permissions: ['activities.read'] }, { permissions: ['service.read'] }, { permissions: ['activities.write', 'service.read'] },
 ])('does not offer or read task tickets with incomplete read permissions $permissions', ({ permissions }) => {
   const fetch = vi.fn(); vi.stubGlobal('fetch', fetch); renderTaskTicket(permissions);
-  expect(screen.queryByRole('button', { name: /^Service ticket for/ })).not.toBeInTheDocument(); expect(fetch).not.toHaveBeenCalled();
+  expect(screen.queryByRole('button', { name: /^(Service ticket for|Ticket & hours)/ })).not.toBeInTheDocument(); expect(fetch).not.toHaveBeenCalled();
 });
 
 it.each(['Call', 'Meeting', 'Note', 'Email'] as const)('does not expose task work for %s records', type => {
   const fetch = vi.fn(); vi.stubGlobal('fetch', fetch); renderTaskTicket(allowed, { ...task, type });
-  expect(screen.queryByRole('button', { name: /^Service ticket for/ })).not.toBeInTheDocument(); expect(fetch).not.toHaveBeenCalled();
+  expect(screen.queryByRole('button', { name: /^(Service ticket for|Ticket & hours)/ })).not.toBeInTheDocument(); expect(fetch).not.toHaveBeenCalled();
 });
 
 it('allows read-only task viewing and own hours independently from association write permission', async () => {
   vi.stubGlobal('fetch', vi.fn(async (url: string) => auxiliary(url) ?? json(association(ticket)))); renderTaskTicket(['activities.read', 'service.read', 'time.own']); await open();
   expect(await screen.findByRole('button', { name: 'Register hours' })).toBeVisible(); expect(screen.queryByRole('button', { name: 'Unlink ticket' })).not.toBeInTheDocument();
   expect(screen.queryByRole('button', { name: 'Change saved ticket' })).not.toBeInTheDocument();
+});
+
+it('clears a hidden selection immediately, then searches the full customer scope by ticket number', async () => {
+  const fetch = vi.fn(async (url: string, init: RequestInit) => {
+    if (url.includes('/ticket?')) return json(association());
+    if (init.method === 'PUT') return json(association(otherTicket));
+    return url.includes('search=702') ? pageOf([otherTicket]) : pageOf([ticket], 'more', 151);
+  });
+  vi.stubGlobal('fetch', fetch); renderTaskTicket(); await open();
+  await userEvent.click(await screen.findByRole('button', { name: 'Choose saved ticket' }));
+  await userEvent.click(await screen.findByRole('radio', { name: /#701/ }));
+  expect(screen.getByRole('button', { name: 'Link selected ticket #701' })).toBeEnabled();
+  fireEvent.change(screen.getByRole('textbox', { name: 'Search saved tickets' }), { target: { value: '#702' } });
+  expect(screen.getByRole('button', { name: 'Link selected ticket' })).toBeDisabled();
+  const row = await screen.findByRole('radio', { name: /#702/ });
+  expect(row).not.toBeChecked();
+  expect(screen.queryByRole('radio', { name: /#701/ })).toBeNull();
+  expect(writes(fetch)).toHaveLength(0);
+  await userEvent.click(row);
+  await userEvent.click(screen.getByRole('button', { name: 'Link selected ticket #702' }));
+  expect(JSON.parse(writes(fetch)[0]![1].body)).toMatchObject({ ticketId: otherTicket.id });
+});
+
+it('protects hours typed inside the task when Escape is pressed', async () => {
+  vi.stubGlobal('fetch', vi.fn(async (u: string) => u.includes('/ticket?') ? json(association(ticket)) : auxiliary(u) ?? json({})));
+  renderTaskTicket(); await open();
+  await userEvent.click(await screen.findByRole('button', { name: 'Register hours' }));
+  const hours = await screen.findByRole('textbox', { name: 'Hours' });
+  await userEvent.type(hours, '1,5');
+  const description = screen.getByRole('textbox', { name: 'Description' });
+  await userEvent.type(description, 'Checked disk');
+  await userEvent.keyboard('{Escape}');
+  await screen.findByText('Discard this entry?');
+  await userEvent.click(screen.getByRole('button', { name: 'Keep editing' }));
+  await waitFor(() => expect(description).toHaveFocus());
+  expect(hours).toHaveValue('1,5');
+  expect(description).toHaveValue('Checked disk');
 });

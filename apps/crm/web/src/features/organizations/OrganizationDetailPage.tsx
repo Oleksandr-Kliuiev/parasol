@@ -1,3 +1,4 @@
+import { CheckFailure } from '../../shared/components/CheckFailure';
 import { useEffect, useId, useRef, useState } from 'react';
 import { useLocation, useNavigate, useParams, useSearchParams } from 'react-router';
 import {
@@ -148,7 +149,6 @@ export function OrganizationDetailPage() {
   const location = useLocation();
   // The Drift tab was called Service until M38: links to ?tab=service still open it, and the address then says drift.
   const requestedTab = params.get('tab');
-  const tab = (requestedTab === 'service' ? 'drift' : (requestedTab as TabValue | null)) ?? 'overview';
   const { data, error, isPending, refetch } = useOrganization(id);
   const canEdit = useCan(Permissions.customersWrite);
   const canDelete = useCan(Permissions.customersDelete);
@@ -159,6 +159,10 @@ export function OrganizationDetailPage() {
   const canActivities = useCan(Permissions.activitiesRead);
   const canBilling = useCan(Permissions.billingRead);
   const canProjects = useCan(Permissions.projectsRead);
+  const permitted = (value: TabValue) => ({ contracts: canContracts, drift: canService, backup: canService, deals: canSales, licenses: canLicensing,
+    projects: canProjects, invoices: canBilling, activities: canActivities, mail: canActivities } as Partial<Record<TabValue, boolean>>)[value] ?? true;
+  const candidate = requestedTab === 'service' ? 'drift' : requestedTab;
+  const tab = [...dailyTabs, ...occasionalTabs].find(value => value === candidate && permitted(value)) ?? 'overview';
   const remove = useDeleteOrganization();
   const [confirmOpen, setConfirmOpen] = useState(false);
   const restoreFocusTarget = useRestoreFocusTarget();
@@ -169,8 +173,6 @@ export function OrganizationDetailPage() {
   const tabs = useCustomerTabVisibility(tab, tabScope, !isPending && !error && !mergedIntoId);
   // Six sections for every day in the row, the rest one step away under "More" (UX 2026, В4); a section opened from there
   // joins the row, so the row always names where you are.
-  const permitted = (value: TabValue) => ({ contracts: canContracts, drift: canService, backup: canService, deals: canSales, licenses: canLicensing,
-    projects: canProjects, invoices: canBilling, activities: canActivities, mail: canActivities } as Partial<Record<TabValue, boolean>>)[value] ?? true;
   const rowTabs = [...dailyTabs.filter(permitted), ...occasionalTabs.filter((value) => value === tab && permitted(value))];
   const menuTabs = occasionalTabs.filter((value) => value !== tab && permitted(value));
   const openTab = (value: TabValue) => setParams(value === 'overview' ? {} : { tab: value }, { replace: true });
@@ -188,10 +190,14 @@ export function OrganizationDetailPage() {
   }, [focusTab, location.key, tab, tabs]);
 
   useEffect(() => {
-    if (requestedTab !== 'service') return;
-    const next = new URLSearchParams(params); next.set('tab', 'drift');
+    if (requestedTab == null || requestedTab === tab) return;
+    const next = new URLSearchParams(params);
+    if (tab === 'overview') {
+      next.delete('tab');
+      notify(t('portal.tabFallback'), 'info');
+    } else next.set('tab', tab);
     setParams(next, { replace: true, state: location.state });
-  }, [requestedTab, params, setParams, location.state]);
+  }, [requestedTab, params, setParams, location.state, tab, notify, t]);
 
   useEffect(() => {
     if (mergedIntoId) {
@@ -397,7 +403,9 @@ function Overview({ organization: o, etag }: { organization: Organization; etag:
       <RecordSection title={t('organizations.sections.contactInfo')} icon={<ContactCard16Regular />}>
         <RecordFacts
           items={[
-            { label: t('organizations.primaryContact'), value: primary && <span className={styles.domains}>
+            { label: t('organizations.primaryContact'), value: contacts.error
+              ? <CheckFailure message={t('portal.contactError')} retry={contacts.refetch} />
+              : contacts.isPending ? t('common.loading') : primary && <span className={styles.domains}>
               <AppLink to={`/contacts/${primary.contactId}`}>{`${primary.firstName} ${primary.lastName}`.trim()}</AppLink>
               {primaryPhone && <> · <Link href={`tel:${primaryPhone.replace(/\s/g, '')}`}>{primaryPhone}</Link></>}
               {primary.email && <> · <Link href={`mailto:${primary.email}`}>{primary.email}</Link></>}

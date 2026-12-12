@@ -6,7 +6,7 @@ import { AppLink } from '../../shared/components/AppLink';
 import { formatDateTime } from '../../shared/utils/format';
 import { actorKind, useActorName } from './actor';
 import { ActorMark } from './AuditActor';
-import { ChangeList } from './ChangeList';
+import { ChangeDetails } from './ChangeList';
 import { actionColor, recordLink } from './entries';
 import { useAuditLabels } from './labels';
 
@@ -72,7 +72,7 @@ export function AuditEntryCards({ entries }: { entries: AuditEntry[] }) {
             ) : (
               hasChanges && (
                 <div className={styles.changes}>
-                  <ChangeList changes={entry.changes} entityType={entry.entityType} />
+                  <ChangeDetails changes={entry.changes} entityType={entry.entityType} />
                 </div>
               )
             )}

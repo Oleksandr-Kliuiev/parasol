@@ -4,6 +4,7 @@ import userEvent from '@testing-library/user-event';
 import type { CurrentUser } from '../../api/types';
 import { page, renderRoutes, testUser } from '../../test/renderWithProviders';
 import { MyDayPage } from './MyDayPage';
+import { MyDayTiles } from './MyDayTiles';
 import { availableProfiles, myDayProfile } from './myDayProfile';
 
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
@@ -160,4 +161,37 @@ describe('My day by the layout each person chooses', () => {
     expect(screen.queryByRole('radiogroup')).toBeNull();
     expect(screen.getByText('Your organizations and what needs attention.')).toBeInTheDocument();
   });
+});
+
+it('offers a local retry for failed weekly hours and restores the link when zero hours is confirmed', async () => {
+  const fetch = vi.fn(async () => json({ items: [], nextCursor: null, totalCount: 0, summary: { hours: 0, billableHours: 0, newHours: 0 } }));
+  fetch.mockResolvedValueOnce(json({}, 503));
+  vi.stubGlobal('fetch', fetch);
+  renderRoutes([page(<MyDayTiles profile="work" organizations={0} warnings={0} />)], '/', testUser(['time.own']));
+  expect(await screen.findByText(/Could not update/)).toBeVisible();
+  await userEvent.click(screen.getByRole('button', { name: 'Try again' }));
+  expect(await screen.findByRole('link', { name: /Hours this week/ })).toHaveAttribute('href', '/time');
+  expect(fetch).toHaveBeenCalledTimes(2);
+});
+
+it('does not claim a clear registry or no reminders on failure and retries only the failed data', async () => {
+  let fail = true;
+  const fetch = vi.fn(async (url: string) => {
+    if (url.includes('warningsOnly=true') || url.includes('/reminders')) {
+      if (fail) return json({ title: 'Source unavailable' }, 503);
+      if (url.includes('warningsOnly=true')) return json({ items: [{ id: '201', name: 'Warning after page one', registryStatus: 'Bankrupt' }], nextCursor: null, totalCount: 1 });
+    }
+    return json({ items: [], totalCount: 0, nextCursor: null });
+  });
+  vi.stubGlobal('fetch', fetch);
+  renderRoutes([page(<MyDayPage />)], '/', user(['customers.read', 'contracts.read']));
+  const registry = within(screen.getByRole('region', { name: 'Registry warnings' }));
+  const reminders = within(screen.getByRole('region', { name: 'Needs attention' }));
+  const retry = await registry.findByRole('button', { name: /retry|try again/i });
+  expect(screen.queryByText('No registry warnings for your organizations.')).toBeNull();
+  expect(await reminders.findByRole('button', { name: /retry|try again/i })).toBeVisible();
+  fail = false;
+  await userEvent.click(retry);
+  expect(await registry.findByRole('link', { name: 'Warning after page one' })).toHaveAttribute('href', '/organizations/201');
+  expect(fetch.mock.calls.some(([url]) => url.includes('accountManagerId=u1') && url.includes('warningsOnly=true'))).toBe(true);
 });

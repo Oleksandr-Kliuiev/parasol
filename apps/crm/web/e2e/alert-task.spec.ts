@@ -26,6 +26,10 @@ test('an alert is assigned as one task and the task opens its alert as it is now
   await expect(dialog.getByRole('combobox', { name: 'Assignee' })).toHaveValue(me.displayName);
   await expect(dialog.getByText('Priority: High, as the alert is critical.')).toBeVisible();
   await subject.fill(`${m} free disk space on SRV-${m}`);
+  await subject.press('Escape');
+  await page.getByRole('button', { name: 'Keep editing' }).click();
+  await expect(subject).toBeFocused();
+  await expect(subject).toHaveValue(m + ' free disk space on SRV-' + m);
   await dialog.getByRole('button', { name: 'Tomorrow 16:00', exact: true }).click();
   await expect(dialog.getByText(new RegExp(`^Creates a task for ${me.displayName}, due `))).toBeVisible();
   await dialog.getByRole('button', { name: 'Create task', exact: true }).click();

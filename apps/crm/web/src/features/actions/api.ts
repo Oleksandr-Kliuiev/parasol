@@ -139,5 +139,6 @@ export function useRefreshActions() {
     void client.invalidateQueries({ queryKey: ['actions', 'log'] });
     void client.invalidateQueries({ queryKey: ['actions', 'facts'] });
     void client.invalidateQueries({ queryKey: ['actions', 'batch'] });
+    void client.invalidateQueries({ queryKey: ['integrations', 'connections'] });
   }, [client]);
 }

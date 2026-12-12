@@ -77,6 +77,7 @@ function Queue() {
   const debounced = useDebouncedValue(search.trim());
   const state = params.get('state') === 'resolved' ? 'Resolved' : params.get('state') === 'hidden' ? 'Hidden' : 'Open';
   const severity = severityParam[params.get('severity') ?? ''] ?? null;
+  const canReadCustomers = useCan(Permissions.customersRead);
   const organizationId = params.get('customer');
   // M45: the source as stored and an age; both live in the address like the other filters.
   const system = params.get('source');
@@ -84,8 +85,12 @@ function Queue() {
   // One age at a time: an address that names both is read by its old one, as the age filter shows it.
   const newerThanDays = olderThanDays === null ? ageParam(params.get('newerThan')) : null;
   const filters = { state, severity, organizationId, search: debounced, system, olderThanDays, newerThanDays } as const;
-  const queue = useAlertQueue(filters);
-  const links = useAlertTaskLinks(pageIds(queue.pages));
+  // A manual refresh starts a new first page and its matching task lookup even when all ids are unchanged.
+  const [revision, setRevision] = useState(() => crypto.randomUUID());
+  const queue = useAlertQueue(filters, revision);
+  const refresh = () => setRevision(crypto.randomUUID());
+  const links = useAlertTaskLinks(pageIds(queue.pages), true, revision);
+  const filtered = severity !== null || organizationId !== null || debounced !== '';
   const filtered = severity !== null || organizationId !== null || debounced !== '' || system !== null || olderThanDays !== null ||
     newerThanDays !== null;
   // While another search or filter is read, the previous rows stay where they are, so a click on one still lands. They are not its
@@ -167,7 +172,7 @@ function Queue() {
         {/* M40: Parasoll's own coverage checks, whose gaps are listed here among the alerts. */}
         <Button {...restore} icon={<ShieldTask20Regular />} onClick={() => setChecks(true)}>{t('coverage.open')}</Button>
         <Button icon={<ArrowClockwise20Regular />} aria-label={t('alerts.refresh')} disabled={queue.isFetching} disabledFocusable={queue.isFetching}
-          onClick={() => void queue.refetch()}>{t('common.refresh')}</Button>
+          onClick={refresh}>{t('common.refresh')}</Button>
       </>} />
     <Toolbar label={t('alerts.filters')}>
       <FilterField kind="search" label={t('alerts.search')}>
@@ -181,9 +186,10 @@ function Queue() {
         onChange={(value) => setParam('severity', value ? value.toLowerCase() : null)}
         options={[{ value: '', label: t('alerts.allSeverities') },
           ...alertSeverities.map((value) => ({ value, label: t(`service.severities.${value}`), dot: value === 'Critical' ? h.ember : h.saffron }))]} />
-      <FilterField label={t('alerts.customerFilter')}>
-        <CustomerFilter value={organizationId} onChange={(id) => setParam('customer', id)} placeholder={t('alerts.anyCustomer')} />
-      </FilterField>
+      {!canReadCustomers && organizationId && <Button onClick={() => setParam('customer', null)}>{t('alerts.customerFilter')} ×</Button>}
+      {canReadCustomers && <FilterField label={t('alerts.customerFilter')}>
+        <CustomerFilter placeholder={t('alerts.anyCustomer')} value={organizationId} onChange={(id) => setParam('customer', id)} />
+      </FilterField>}
       <FilterField label={t('alerts.sourceLabel')}>
         <Dropdown value={system ? sourceName(t, system) : t('alerts.allSources')} selectedOptions={[system ?? '']}
           onOptionSelect={(_, d) => setParam('source', d.optionValue || null)}>
@@ -202,7 +208,7 @@ function Queue() {
         </Dropdown>
       </FilterField>
     </Toolbar>
-    {queue.error ? <ErrorState error={queue.error} onRetry={() => void queue.refetch()} /> : queue.isPending || (stale && queue.items.length === 0)
+    {queue.error ? <ErrorState error={queue.error} onRetry={refresh} /> : queue.isPending || (stale && queue.items.length === 0)
       ? <Skeleton aria-label={t('common.loading')}><SkeletonItem size={48} /></Skeleton>
       : <>
         {/* The counts are of everything the filters match, read with the list (DEV-12). */}

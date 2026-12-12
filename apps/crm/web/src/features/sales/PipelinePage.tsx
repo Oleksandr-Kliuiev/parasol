@@ -1,4 +1,6 @@
-import { useRef, useState } from 'react';
+import { useListReturn, useListState } from '../../shared/utils/useListReturn';
+import { useInfiniteQuery } from '@tanstack/react-query';
+import { useEffect, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router';
 import {
   Avatar,
@@ -159,10 +161,11 @@ export function PipelinePage() {
   const [params, setParams] = useSearchParams();
   const mine = params.get('mine') === 'true';
   const stale = params.get('stale') === 'true';
-  const [search, setSearch] = useState('');
+  const [search, setSearch] = useListState('search', '');
   const debounced = useDebouncedValue(search.trim());
   const filters: OpportunityFilters = { mine, stale, search: debounced };
   const { data, error, refetch, dataUpdatedAt, isPlaceholderData: held } = usePipeline(filters);
+  useListReturn();
   const stages = useStages();
   const actions = useOpportunityActions();
   const [dialog, setDialog] = useState<{ stageId?: string; opportunity?: Opportunity } | null>(null);
@@ -370,26 +373,28 @@ function MoreCards({ filters, cursor, shown, total, card, held }: {
 }) {
   const { t } = useTranslation();
   const notify = useNotify();
-  const [extra, setExtra] = useState<Opportunity[]>([]);
-  const [next, setNext] = useState(cursor);
-  const [loading, setLoading] = useState(false);
+  const [pages, setPages] = useListState('column-' + JSON.stringify(filters), 0);
+  const extra = useInfiniteQuery({
+    queryKey: ['sales', 'pipeline-extra', filters, cursor],
+    initialPageParam: cursor, enabled: !held && pages > 0 && Boolean(cursor),
+    queryFn: ({ pageParam }) => fetchOpportunityPage(filters, pageParam!),
+    getNextPageParam: page => page.nextCursor ?? undefined,
+  });
+  const loaded = extra.data?.pages.length ?? 0;
+  useEffect(() => {
+    if (!held && loaded < pages && extra.hasNextPage && !extra.isFetching && !extra.error) void extra.fetchNextPage();
+  }, [pages, loaded, extra, held]);
   const more = async () => {
-    if (!next) return;
-    setLoading(true);
-    try {
-      const page = await fetchOpportunityPage(filters, next);
-      setExtra((current) => [...current, ...page.items]);
-      setNext(page.nextCursor);
-    } catch (e) {
-      notify(t('errors.generic'), 'error', errorMessage(e, t));
-    } finally {
-      setLoading(false);
-    }
+    const result = loaded ? await extra.fetchNextPage() : await extra.refetch();
+    if (result.error) notify(t('errors.generic'), 'error', errorMessage(result.error, t));
+    else setPages(result.data?.pages.length ?? 0);
   };
+  const rows = extra.data?.pages.flatMap(page => page.items) ?? [];
   return (
     <>
-      {extra.map(card)}
-      {total > shown && <ListFooter shown={shown + extra.length} total={total} hasMore={Boolean(next)} loading={loading || held} stale={held} onMore={() => void more()} />}
+      {rows.map(card)}
+      {total > shown && <ListFooter shown={shown + rows.length} total={total} hasMore={loaded ? extra.hasNextPage : Boolean(cursor)}
+        loading={extra.isFetching || held} stale={held} onMore={() => void more()} />}
     </>
   );
 }

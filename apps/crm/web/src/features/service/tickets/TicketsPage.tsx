@@ -1,6 +1,6 @@
-import { useState } from 'react';
+import { useEffect, useRef } from 'react';
 import { useLocation, useNavigate, useSearchParams } from 'react-router';
-import { Badge, Button, Link, SearchBox, Skeleton, SkeletonItem, Text, makeStyles, useRestoreFocusTarget } from '@fluentui/react-components';
+import { Button, Link, SearchBox, Skeleton, SkeletonItem, Text, makeStyles, useRestoreFocusTarget } from '@fluentui/react-components';
 import { ArrowClockwise20Regular, Headset16Regular, Headset24Regular } from '@fluentui/react-icons';
 import { useTranslation } from 'react-i18next';
 import { h } from '../../../app/hearth';
@@ -22,6 +22,7 @@ import { CustomerFilter } from '../CustomerFilter';
 import { ServiceReadLine } from '../ServiceReadLine';
 import type { Ticket } from '../types';
 import { useServiceReads, useTicketQueue } from './api';
+import { TicketStatus, TicketPriority } from './TicketLabels';
 import { TicketPanel } from './TicketPanel';
 
 const useStyles = makeStyles({
@@ -43,12 +44,15 @@ export function TicketsPage() {
 function Tickets() {
   const { t } = useTranslation(); const styles = useStyles(); const flush = useFlushStyles();
   const [params, setParams] = useSearchParams(); const location = useLocation(); const navigate = useNavigate();
-  const [search, setSearch] = useState('');
-  const debounced = useDebouncedValue(search.trim());
+  const search = params.get('search') ?? '';
+  const canReadCustomers = useCan(Permissions.customersRead);
+  const customer = params.get('customer');
+  const term = search.trim().replace(/^#(?=\d+$)/, '');
+  const debounced = useDebouncedValue(term);
+  const changingSearch = term !== debounced;
   const all = params.get('show') === 'all';
   const mine = params.get('mine') === '1';
-  const customer = params.get('customer');
-  const queue = useTicketQueue({ openOnly: !all, mine, search: debounced, organizationId: customer });
+  const queue = useTicketQueue({ openOnly: !all, mine, organizationId: customer, search: debounced });
   const reads = useServiceReads();
   const ticketReads = reads.data?.filter((read) => read.source === 'tickets' || read.source === 'conversations');
 
@@ -72,29 +76,40 @@ function Tickets() {
   const facts = useActionFacts('atera', 'ticket', queue.data?.pages.map((page) => page.items.map((ticket) => String(ticket.externalId))) ?? []);
   // While another search or filter is read, the previous rows stay where they are, so a click on one still lands. They are not its
   // answer: the count line says the list is loading, and no count, end of list or empty answer is claimed for them.
-  const stale = queue.isPlaceholderData;
+  const stale = changingSearch || queue.isPlaceholderData;
   // A refresh re-reads the rows on screen; reading another search is not one, so the read line stays put above the list.
   const refreshing = queue.isFetching && !queue.isFetchingNextPage && !stale;
   const filtered = mine || debounced !== '' || customer !== null;
+  const continuationError = queue.isFetchNextPageError && queue.items.length > 0;
+  // Browser Back from a customer remounts this list with the drawer already open.
+  const lastTicket = useRef(peekId);
+  useEffect(() => {
+    if (peekId) lastTicket.current = peekId;
+    else if (lastTicket.current && !queue.isPending) {
+      document.getElementById('ticket-' + lastTicket.current)?.focus();
+      lastTicket.current = null;
+    }
+  }, [peekId, queue.isPending]);
 
   return <>
     <PageHeader title={t('tickets.title')} subtitle={t(all ? 'tickets.subtitleAll' : 'tickets.subtitle')}
-      meta={ticketReads && !reads.isFetching && !refreshing && <ServiceReadLine reads={ticketReads} />}
+      meta={reads.isError ? <Text role="status">{t('portal.unknownFreshness')}</Text> : ticketReads && !reads.isFetching && !refreshing && <ServiceReadLine reads={ticketReads} />}
       actions={<Button icon={<ArrowClockwise20Regular />} aria-label={t('tickets.refresh')} disabled={refreshing} disabledFocusable={refreshing}
         onClick={() => { void queue.refetch(); void reads.refetch(); }}>{t('common.refresh')}</Button>} />
     <Toolbar label={t('tickets.filters')}>
       <FilterField kind="search" label={t('tickets.search')}>
-        <SearchBox value={search} onChange={(_, d) => setSearch(d.value)} placeholder={t('tickets.search')} />
+        <SearchBox value={search} onChange={(_, d) => setParam('search', d.value)} placeholder={t('tickets.search')} />
       </FilterField>
-      <FilterField label={t('tickets.customerFilter')}>
+      {!canReadCustomers && customer && <Button onClick={() => setParam('customer', null)}>{t('tickets.fields.customer')} ×</Button>}
+      {canReadCustomers && <FilterField label={t('tickets.customerFilter')}>
         <CustomerFilter value={customer} onChange={(id) => setParam('customer', id)} placeholder={t('tickets.anyCustomer')} />
-      </FilterField>
+      </FilterField>}
       <FilterChips<'open' | 'all'> label={t('tickets.stateLabel')} value={all ? 'all' : 'open'} onChange={(value) => setParam('show', value === 'all' ? 'all' : null)}
-        options={[{ value: 'open', label: t('tickets.show.open') }, { value: 'all', label: t('tickets.show.all') }]} />
+        options={[{ value: 'open', label: t('tickets.show.open') }, { value: 'all', label: t('portal.recent') }]} />
       <FilterChips<'everyone' | 'mine'> label={t('tickets.whoLabel')} value={mine ? 'mine' : 'everyone'} onChange={(value) => setParam('mine', value === 'mine' ? '1' : null)}
         options={[{ value: 'everyone', label: t('tickets.who.everyone') }, { value: 'mine', label: t('tickets.who.mine') }]} />
     </Toolbar>
-    {queue.error ? <ErrorState error={queue.error} onRetry={() => void queue.refetch()} /> : queue.isPending || (stale && queue.items.length === 0)
+    {queue.error && !continuationError ? <ErrorState error={queue.error} onRetry={() => void queue.refetch()} /> : queue.isPending || (stale && queue.items.length === 0)
       ? <Skeleton aria-label={t('common.loading')}><SkeletonItem size={48} /></Skeleton>
       : <>
         {queue.total !== null && queue.total > 0 && <Text className={styles.totals} role="status">
@@ -104,11 +119,9 @@ function Tickets() {
             ? <ul className={flush.list} aria-busy={stale || undefined}>{queue.items.map((ticket) => <TicketRow key={ticket.id} ticket={ticket} onOpen={() => open(ticket)}
               check={(facts.facts.get(String(ticket.externalId))?.uncertain ?? 0) > 0} />)}</ul>
             : <EmptyState icon={<Headset24Regular />} message={t(filtered ? 'tickets.emptyFiltered' : all ? 'tickets.emptyAll' : 'tickets.empty')}
-              action={filtered && <Button onClick={() => {
-                setSearch('');
-                const next = new URLSearchParams(params); next.delete('mine'); next.delete('customer'); setParams(next, { replace: true });
-              }}>{t('tickets.clearFilters')}</Button>} />}
-          <ListFooter shown={queue.items.length} total={stale ? null : queue.total} hasMore={Boolean(queue.hasNextPage)} loading={queue.isFetchingNextPage}
+              action={filtered && <Button onClick={() => { const next = new URLSearchParams(params); next.delete('mine'); next.delete('search'); next.delete('customer'); setParams(next, { replace: true }); }}>{t('tickets.clearFilters')}</Button>} />}
+          {continuationError && <div role="alert">{t('portal.moreFailed')} <Button onClick={() => void queue.fetchNextPage()}>{t('common.retry')}</Button></div>}
+          <ListFooter shown={queue.items.length} total={stale ? null : queue.total} hasMore={!continuationError && Boolean(queue.hasNextPage)} loading={queue.isFetchingNextPage}
             onMore={() => void queue.fetchNextPage()} />
         </Panel>
       </>}
@@ -124,15 +137,13 @@ function TicketRow({ ticket, onOpen, check }: { ticket: Ticket; onOpen: () => vo
   const { t } = useTranslation(); const styles = useStyles(); const restore = useRestoreFocusTarget();
   const at = ticket.lastActivityAt ?? ticket.createdAt;
   return <RecordRow icon={<Headset16Regular />} tone={ticket.isOpen ? 'iris' : 'neutral'}
-    title={<Link {...restore} as="button" type="button" className={styles.open} onClick={onOpen}>{`#${ticket.externalId} ${ticket.title}`}</Link>}
+    title={<Link {...restore} id={'ticket-' + ticket.id} as="button" type="button" className={styles.open} onClick={onOpen}>{`#${ticket.externalId} ${ticket.title}`}</Link>}
     meta={<RowMeta>
       {[ticket.organizationName, ticket.contactName, ticket.technicianName ?? t('tickets.fields.noTechnician')].filter(Boolean).join(' · ')}
-      {' · '}<time dateTime={at} title={formatDateTime(at)}>{formatRelative(at)}</time>
+      {' · '}<time dateTime={at} title={formatDateTime(at)}>{t(ticket.lastActivityAt ? 'portal.activity' : 'portal.created', { when: formatRelative(at) })}</time>
     </RowMeta>}
     end={<span className={styles.end}>
       {check && <ActionStatusBadge status="Uncertain" />}
-      {ticket.priority && <Badge appearance="outline" color={ticket.priority === 'Critical' || ticket.priority === 'High' ? 'danger' : 'informative'}>
-        {t(`tickets.priorities.${ticket.priority}`, { defaultValue: ticket.priority })}</Badge>}
-      <Badge appearance="tint" color={ticket.isOpen ? 'informative' : 'subtle'}>{t(`tickets.statuses.${ticket.status}`, { defaultValue: ticket.status })}</Badge>
+      <TicketPriority priority={ticket.priority} /><TicketStatus ticket={ticket} />
     </span>} />;
 }

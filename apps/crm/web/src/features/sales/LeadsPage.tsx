@@ -1,3 +1,4 @@
+import { useListReturn, useListState } from '../../shared/utils/useListReturn';
 import { useState } from 'react';
 import { useNavigate } from 'react-router';
 import {
@@ -6,7 +7,6 @@ import {
   DialogActions,
   DialogBody,
   DialogContent,
-  DialogSurface,
   DialogTitle,
   Dropdown,
   Field,
@@ -29,7 +29,7 @@ import {
   useRestoreFocusTarget,
   type BadgeProps,
 } from '@fluentui/react-components';
-import { Dialog } from '../../shared/components/Dialog';
+import { DraftDialog } from '../../shared/forms/DraftDialog';
 import { RecordCell } from '../organizations/RecordCell';
 import { Add20Regular, ContactCard24Regular, Edit20Regular, PersonArrowRight20Regular, Prohibited20Regular, ShieldPerson20Regular } from '@fluentui/react-icons';
 import { useTranslation } from 'react-i18next';
@@ -75,15 +75,16 @@ export function LeadsPage() {
   const canWrite = useCan(Permissions.salesWrite);
   const canPrivacy = useCan(Permissions.privacyManage);
   const navigate = useNavigate();
-  const [status, setStatus] = useState<LeadStatus | null>('New');
-  const [mine, setMine] = useState(false);
-  const [search, setSearch] = useState('');
+  const [status, setStatus] = useListState<LeadStatus | null>('status', 'New');
+  const [mine, setMine] = useListState('mine', false);
+  const [search, setSearch] = useListState('search', '');
   const debounced = useDebouncedValue(search.trim());
   const leads = useLeads({ status, mine, search: debounced });
   const { items: data, error, isPending, refetch } = leads;
   // While another search or filter is read, the previous rows stay where they are, so a click on one still lands. They are not its
   // answer: the end of the list says it is loading, and no count or empty answer is claimed for them.
   const stale = leads.isPlaceholderData;
+  useListReturn(leads);
   const [dialog, setDialog] = useState<{ kind: 'edit' | 'convert' | 'disqualify'; lead?: Lead } | null>(null);
   const shown = useKeptWhileClosing(dialog);
   const restoreFocusTarget = useRestoreFocusTarget();
@@ -120,7 +121,7 @@ export function LeadsPage() {
       {error ? (
         <ErrorState error={error} onRetry={() => void refetch()} />
       ) : (
-        <ScrollTable className={catalog.tableWrap}>
+        <ScrollTable mobileCards className={catalog.tableWrap}>
           <Table className={mergeClasses(catalog.table, styles.table)} aria-label={t('leads.title')} aria-busy={stale || undefined}>
             <TableHeader>
               <TableRow>
@@ -183,7 +184,7 @@ export function LeadsPage() {
                           // DEV-11: the person's name goes along in the navigation state, not in the address.
                           <Tooltip content={t('privacy.new.leadButton')} relationship="description">
                             <Button size="small" appearance="subtle" icon={<ShieldPerson20Regular />}
-                              onClick={() => navigate(`/admin/privacy/new?subjectKind=Lead&subjectId=${lead.id}`, { state: { subjectName: lead.contactName ?? lead.companyName } })}
+                              onClick={() => navigate(`/admin/privacy/new?subjectKind=Lead&subjectId=${lead.id}`, { state: { subjectName: lead.contactName, subjectId: lead.id, subjectKind: 'Lead', organization: lead.companyName } })}
                               aria-label={t('privacy.new.leadButtonNamed', { name: lead.contactName ?? lead.companyName })} />
                           </Tooltip>
                         )}
@@ -200,13 +201,11 @@ export function LeadsPage() {
         </ScrollTable>
       )}
 
-      <Dialog open={dialog !== null} onOpenChange={(_, d) => !d.open && setDialog(null)}>
-        <DialogSurface>
+      <DraftDialog open={dialog !== null} onDismiss={() => setDialog(null)}>
           {shown?.kind === 'edit' && <LeadForm lead={shown.lead} onClose={() => setDialog(null)} />}
           {shown?.kind === 'convert' && <ConvertForm lead={shown.lead!} onClose={() => setDialog(null)} />}
           {shown?.kind === 'disqualify' && <DisqualifyForm lead={shown.lead!} onClose={() => setDialog(null)} />}
-        </DialogSurface>
-      </Dialog>
+        </DraftDialog>
     </>
   );
 }
@@ -287,7 +286,7 @@ function LeadForm({ lead, onClose }: { lead?: Lead; onClose: () => void }) {
           </div>
         </DialogContent>
         <DialogActions>
-          <Button onClick={onClose}>{t('common.cancel')}</Button>
+          <Button data-dismiss-draft="" onClick={onClose}>{t('common.cancel')}</Button>
           <Button appearance="primary" type="submit" disabled={invalid || mutation.isPending}>
             {lead ? t('common.save') : t('common.create')}
           </Button>
@@ -388,7 +387,7 @@ function ConvertForm({ lead, onClose }: { lead: Lead; onClose: () => void }) {
           </div>
         </DialogContent>
         <DialogActions>
-          <Button onClick={onClose}>{t('common.cancel')}</Button>
+          <Button data-dismiss-draft="" onClick={onClose}>{t('common.cancel')}</Button>
           <Button appearance="primary" type="submit" disabled={actions.convert.isPending || (createOpportunity && !name.trim())}>
             {t('leads.convert')}
           </Button>
@@ -430,7 +429,7 @@ function DisqualifyForm({ lead, onClose }: { lead: Lead; onClose: () => void }) 
           </Field>
         </DialogContent>
         <DialogActions>
-          <Button onClick={onClose}>{t('common.cancel')}</Button>
+          <Button data-dismiss-draft="" onClick={onClose}>{t('common.cancel')}</Button>
           <Button appearance="primary" type="submit" disabled={!reason.trim() || actions.disqualify.isPending}>
             {t('leads.disqualify')}
           </Button>

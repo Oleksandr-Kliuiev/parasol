@@ -1,3 +1,4 @@
+import { jumpTo } from '../../shared/utils/jumpTo';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { useLocation, useNavigate, useSearchParams } from 'react-router';
 import { Badge, Button, Link, MessageBar, MessageBarBody, Switch, Table, TableBody, TableCell, TableHeader,
@@ -31,6 +32,8 @@ import { AlertTaskDialogHost } from './alerts/AlertTaskDialogHost';
 import { useAlertTaskLinks } from './alerts/alertTasks';
 import { alertTitle, sourceName } from './alerts/alertText';
 import { ServiceReadLine } from './ServiceReadLine';
+import { useMediaQuery, NARROW_SCREEN } from '../../shared/utils/useMediaQuery';
+import { TicketPriority, TicketStatus } from './tickets/TicketLabels';
 import { TicketPanel } from './tickets/TicketPanel';
 
 const useStyles = makeStyles({
@@ -83,7 +86,8 @@ function SavedOperations({ organizationId, owner, canCreate }: { organizationId:
   const summary = useServiceSummary(organizationId, scope); const tickets = useTickets({ organizationId, openOnly: openOnly || undefined }, scope);
   // The table scrolls sideways on phones: the hidden edge fades, as in ScrollTable (the region name stays with the card).
   // The region mounts only once the saved list is available: measure again then, not only when the row count changes.
-  const ticketScroll = useRef<HTMLDivElement>(null); const ticketEdges = useScrollEdges(ticketScroll, 'x', `${tickets.available}:${tickets.items.length}`);
+  const narrow = useMediaQuery(NARROW_SCREEN);
+  const ticketScroll = useRef<HTMLDivElement>(null); const ticketEdges = useScrollEdges(ticketScroll, 'x', `${narrow}:${tickets.available}:${tickets.items.length}`);
   const devices = useMachines(organizationId, scope); const alerts = useAlerts(organizationId, scope); const requests = useTicketRequests(organizationId, scope);
   // One task lookup per page of alerts the tab has read, never one per row.
   const alertTasks = useAlertTaskLinks(alerts.available ? (alerts.data?.pages ?? []).map((page) => page.items.map((alert) => alert.id)) : []);
@@ -103,8 +107,10 @@ function SavedOperations({ organizationId, owner, canCreate }: { organizationId:
   // M39.2: a figure of a kind of data that was never read is not a zero; the read line under the figures says why.
   const reads = summaryAvailable ? summary.data.reads ?? [] : [];
   const unread = (source: 'tickets' | 'alerts' | 'devices') => summaryAvailable && reads.find((read) => read.source === source)?.startedAt == null;
-  const figure = (source: 'tickets' | 'alerts' | 'devices', value: ReactNode, note?: string) =>
-    unread(source) ? { value: '—', note: t('service.notReadYet') } : { value, note };
+  const critical = alerts.available && alerts.items.find(alert => alert.severity === 'Critical');
+  const figure = (source: 'tickets' | 'alerts' | 'devices', value: ReactNode, note?: string, label?: string) =>
+    unread(source) ? { value: '—', note: t('service.notReadYet') } : { value: <Button size="small" data-jump-to={'drift-' + source} aria-label={label ?? t('service.' + source)}
+      onClick={() => jumpTo('drift-' + source)}>{value}</Button>, note };
 
   // One alert in a side panel with its own address (?alert=), as in the queue: Back closes it.
   const [params, setParams] = useSearchParams(); const location = useLocation(); const navigate = useNavigate();
@@ -142,19 +148,21 @@ function SavedOperations({ organizationId, owner, canCreate }: { organizationId:
         {nothingSaved && <Text block>{t('service.nothingSaved')}</Text>}
         {summaryAvailable && !nothingSaved && <>
           <FigureGrid className={styles.facts} items={[
-            { label: t('service.criticalAlerts'), ...figure('alerts', count(summary.data.criticalAlerts, 'bad')) },
-            { label: t('service.warningAlerts'), ...figure('alerts', count(summary.data.warningAlerts, 'warning')) },
+            { label: t('service.criticalAlerts'), ...figure('alerts', count(summary.data.criticalAlerts, 'bad'), undefined, t('service.criticalAlerts')) },
+            { label: t('service.warningAlerts'), ...figure('alerts', count(summary.data.warningAlerts, 'warning'), undefined, t('service.warningAlerts')) },
             // Devices are read nightly: how many were online then, not now.
             { label: t('service.devices'), ...figure('devices', String(totalDevices), t('service.onlineCount', { count: summary.data.devicesOnline })) },
             { label: t('service.openTickets'), ...figure('tickets', String(summary.data.openTickets)) },
           ]} />
+          {critical && <Button size="small" style={{ whiteSpace: 'normal', overflowWrap: 'anywhere', justifySelf: 'start' }}
+            onClick={() => openAlert(critical)}>{t('portal.firstCritical')} · {critical.title}</Button>}
           {reads.length > 0 && <ServiceReadLine reads={reads} />}
         </>}
       </section>
     </Panel>
 
-    {/* Critical first, then the longest waiting: the server's order of open alerts. */}
-    <Panel title={t('service.alerts')} icon={<Alert16Regular />} flush className={flush.panel} actions={alertReads && <AlertReadLine reads={alertReads} />}>
+    {/* Critical first, then the most recent: the server's order of open alerts. */}
+    <Panel jumpId="drift-alerts" title={t('service.alerts')} icon={<Alert16Regular />} flush className={flush.panel} actions={alertReads && <AlertReadLine reads={alertReads} />}>
       <div className={mergeClasses(styles.pad, !alerts.available && styles.padEnd)}>
         <SavedServiceReadState checking={alerts.checking} error={alerts.error} onRetry={alerts.refresh} />
       </div>
@@ -167,7 +175,7 @@ function SavedOperations({ organizationId, owner, canCreate }: { organizationId:
       <ListFooter shown={alerts.items.length} total={alerts.total} hasMore={alerts.hasNextPage} loading={alerts.isFetchingNextPage} onMore={() => void alerts.fetchNextPage()} />
     </Panel>
 
-    <Panel title={t('service.devices')} icon={<Desktop16Regular />} flush className={flush.panel}>
+    <Panel jumpId="drift-devices" title={t('service.devices')} icon={<Desktop16Regular />} flush className={flush.panel}>
       <div className={styles.pad}>
         {summaryAvailable ? totalDevices > 0 && (
           <ul className={styles.types} aria-label={t('service.deviceTypesLabel')}>
@@ -188,14 +196,20 @@ function SavedOperations({ organizationId, owner, canCreate }: { organizationId:
     {/* M41: what Huntress counts for the customer and its monthly reports; its incidents are alerts in the list above. */}
     <SecurityPanel organizationId={organizationId} scope={scope} />
 
-    <Panel title={t('service.tickets')} icon={<Headset16Regular />} flush className={flush.panel} actions={<span className={styles.row}>
+    <Panel jumpId="drift-tickets" title={t('service.tickets')} icon={<Headset16Regular />} flush className={flush.panel} actions={<span className={styles.row}>
       <Switch label={t('service.openOnly')} checked={openOnly} onChange={(_, data) => setOpenOnly(data.checked)} />
       {canCreate && <Button {...restoreFocusTarget} size="small" icon={<Add20Regular />} onClick={() => setCreating(true)}>{t('service.newTicket')}</Button>}
     </span>}>
       <div className={mergeClasses(styles.pad, !tickets.available && styles.padEnd)}>
         <SavedServiceReadState checking={tickets.checking} error={tickets.error} onRetry={tickets.refresh} />
       </div>
-      {tickets.available && <div ref={ticketScroll} className={styles.ticketScroll} style={ticketEdges.style} role="group" aria-label={t('service.tickets')} tabIndex={0}>
+      {tickets.available && narrow && <ul aria-label={t('service.tickets')} className={flush.list}>
+        {tickets.items.map(ticket => <RecordRow key={ticket.id} icon={<Headset16Regular />} tone={ticket.isOpen ? 'iris' : 'neutral'}
+          title={<Link as="button" type="button" className={styles.openTicket} onClick={() => openTicket(ticket.id)}>#{ticket.externalId} {ticket.title}</Link>}
+          meta={<RowMeta>{[ticket.contactName, ticket.technicianName || t('tickets.fields.noTechnician'), formatDate(ticket.createdAt)].filter(Boolean).join(' · ')}</RowMeta>}
+          end={<span className={styles.row}><TicketPriority priority={ticket.priority} /><TicketStatus ticket={ticket} /></span>} />)}
+      </ul>}
+      {tickets.available && !narrow && <div ref={ticketScroll} className={styles.ticketScroll} style={ticketEdges.style} role="group" aria-label={t('service.tickets')} tabIndex={0}>
         <Table aria-label={t('service.tickets')} className={flush.table} style={{ minWidth: 780 }}>
           <TableHeader><TableRow>
             <TableHeaderCell>{t('service.fields.ticket')}</TableHeaderCell>
@@ -212,16 +226,16 @@ function SavedOperations({ organizationId, owner, canCreate }: { organizationId:
                 {ticket.url && <Link href={safeHttpUrl(ticket.url)} target="_blank" rel="noopener noreferrer" className={styles.external}
                   aria-label={t('service.ticketOpenAtSource', { title: ticket.title, source: sourceName(t, 'atera') })}><Open16Regular aria-hidden /></Link>}
               </span>
-              <div className={styles.ticketMeta}>{[`#${ticket.externalId}`, ticket.priority].filter(Boolean).join(' · ')}</div>
+              <div className={styles.ticketMeta}>#{ticket.externalId} <TicketPriority priority={ticket.priority} /></div>
             </TableCell>
-            <TableCell><Badge appearance="tint" color={ticket.isOpen ? 'informative' : 'subtle'}>{ticket.status}</Badge></TableCell>
+            <TableCell><TicketStatus ticket={ticket} /></TableCell>
             <TableCell>{ticket.contactName ?? '—'}</TableCell>
             <TableCell>{ticket.technicianName ?? '—'}</TableCell>
             <TableCell className="tabular">{formatDate(ticket.createdAt)}</TableCell>
           </TableRow>)}</TableBody>
         </Table>
-        {tickets.items.length === 0 && <EmptyState icon={<Headset24Regular />} message={openOnly ? t('service.noOpenTickets') : t('service.noTickets')} />}
       </div>}
+      {tickets.available && tickets.items.length === 0 && <EmptyState icon={<Headset24Regular />} message={openOnly ? t('service.noOpenTickets') : t('service.noTickets')} />}
       <ListFooter shown={tickets.items.length} total={tickets.total} hasMore={tickets.hasNextPage} loading={tickets.isFetchingNextPage} onMore={() => void tickets.fetchNextPage()} />
     </Panel>
 

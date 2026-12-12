@@ -63,10 +63,14 @@ public static class CustomersModule
     private static void MapOrganizations(RouteGroupBuilder group)
     {
         group.MapGet("/organizations", async (
-                [AsParameters] ListOrganizationsParameters p,
+                [AsParameters] ListOrganizationsParameters p, bool? warningsOnly,
                 ListOrganizationsHandler handler,
                 CancellationToken ct) =>
-                Results.Ok(await handler.HandleAsync(new ListOrganizations(p.Search, p.Status, p.AccountManagerId, p.Cursor, p.Limit), ct)))
+                Results.Ok(await handler.HandleAsync(new ListOrganizations(p.Search, p.Status, p.AccountManagerId, p.Cursor, p.Limit, warningsOnly == true), ct)))
+            .RequirePermission(Permissions.CustomersRead);
+
+        group.MapGet("/organizations/counts", async (string? search, Guid? accountManagerId, ListOrganizationsHandler handler, CancellationToken ct) =>
+                Results.Ok(await handler.CountsAsync(search, accountManagerId, ct)))
             .RequirePermission(Permissions.CustomersRead);
 
         group.MapGet("/organizations/export", async (

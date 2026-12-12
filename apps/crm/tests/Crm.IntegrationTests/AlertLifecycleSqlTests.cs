@@ -176,6 +176,11 @@ public sealed class AlertLifecycleSqlTests(CrmWebFactory factory)
         resolvedPages.Select(a => a.GetProperty("externalId").GetString()).ShouldBe(resolvedIds);
         // A cursor of one order is no page of the other.
         var openCursor = first.GetProperty("nextCursor").GetString()!;
+        foreach (var changed in new[] { "q=other", "severity=Warning", $"deviceId={Guid.NewGuid()}" })
+        {
+            (await reader.GetAsync($"{Alerts}?organizationId={organizationId}&{changed}&cursor={Uri.EscapeDataString(openCursor)}", Ct))
+                .StatusCode.ShouldBe(HttpStatusCode.BadRequest);
+        }
         (await reader.GetAsync($"{Alerts}?organizationId={organizationId}&state=Resolved&cursor={Uri.EscapeDataString(openCursor)}", Ct))
             .StatusCode.ShouldBe(HttpStatusCode.BadRequest);
         await ApplyAsync(Complete(system, [.. mine.Where(a => a.ExternalId is not ("a00" or "a01")), .. theirs]));

@@ -1,3 +1,4 @@
+import { useListReturn } from '../../shared/utils/useListReturn';
 import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
 import { useNavigate, useSearchParams } from 'react-router';
 import {
@@ -16,7 +17,7 @@ import {
   mergeClasses,
   tokens,
 } from '@fluentui/react-components';
-import { Add20Regular, ArrowDownload20Regular, Building24Regular, DocumentCopy20Regular } from '@fluentui/react-icons';
+import { Add20Regular, ArrowDownload20Regular, Building24Regular, DocumentCopy20Regular, MoreHorizontal20Regular } from '@fluentui/react-icons';
 import { useTranslation } from 'react-i18next';
 import { ApiError, download, query } from '../../api/client';
 import { organizationStatuses, type OrganizationStatus } from '../../api/types';
@@ -95,6 +96,7 @@ export function OrganizationsPage() {
   const withFacts = canWork || canAgreements || canInvoices;
   const [exporting, setExporting] = useState(false);
   const narrow = useMediaQuery(NARROW_SCREEN);
+  const [more, setMore] = useState(false);
   const [params, setParams] = useSearchParams();
   const urlSearch = params.get('search') ?? '';
   const [search, setSearch] = useState(urlSearch);
@@ -119,11 +121,10 @@ export function OrganizationsPage() {
     setParams(next, { replace: true });
   }, [debouncedSearch, params, setParams]);
 
-  const { data, error, isPending, isPlaceholderData, refetch, fetchNextPage, hasNextPage, isFetchingNextPage } = useOrganizations({
-    search: debouncedSearch,
-    status,
-    accountManagerId: mine ? user.id : null,
-  }, { keepPrevious: true });
+  const filters = { search: debouncedSearch, status, accountManagerId: mine ? user.id : null };
+  const { data, error, isPending, isPlaceholderData, refetch, fetchNextPage, hasNextPage, isFetching, isFetchingNextPage } = useOrganizations(filters, { keepPrevious: true });
+  useListReturn({ data, hasNextPage, fetchNextPage, isFetching, error });
+  const exportCount = data?.pages.at(-1)?.totalCount;
   const rows = data?.pages.flatMap((page) => page.items) ?? [];
   // While another search or filter is read, the previous rows stay where they are, so a click on one still lands. They are not its
   // answer: the list is marked busy and no empty answer is claimed for them; with no previous rows, the placeholder shows as before.
@@ -131,14 +132,15 @@ export function OrganizationsPage() {
   const loading = isPending || (stale && rows.length === 0);
   // One read of facts per loaded page of the list (at most 50 ids), never one per row.
   const facts = useCustomerFacts(withFacts ? (data?.pages ?? []).map((page) => page.items.map((row) => row.id)) : []);
-  const counts = useOrganizationCounts(debouncedSearch);
+  const totals = useOrganizationCounts(filters);
+  const counts = totals.isSuccess && !totals.isPlaceholderData ? totals.data : undefined;
   const table = useRef<HTMLDivElement>(null);
   const tableEdges = useScrollEdges(table, 'x', `${narrow}:${rows.length}:${i18n.resolvedLanguage}:${Boolean(error)}`);
 
   const exportToExcel = async () => {
     setExporting(true);
     try {
-      await download(`/api/v1/customers/organizations/export${query({ search: debouncedSearch, status, lang: i18n.language })}`);
+      await download(`/api/v1/customers/organizations/export${query({ ...filters, lang: i18n.language })}`);
     } catch (error) {
       const message = error instanceof ApiError && error.status === 429 ? t('organizations.export.rateLimited') : errorMessage(error, t);
       notify(t('organizations.export.failed'), 'error', message);
@@ -166,16 +168,22 @@ export function OrganizationsPage() {
     <>
       <PageHeader
         title={t('organizations.title')}
-        subtitle={t('organizations.subtitle')}
+        subtitle={narrow ? undefined : t('organizations.subtitle')}
         actions={
           <>
+            {narrow && <Button icon={<MoreHorizontal20Regular />} aria-label={t('portal.moreActions')} title={t('portal.moreActions')}
+              style={{ flex: '0 0 44px', minHeight: 42 }} aria-expanded={more} onClick={() => setMore(!more)} />}
+            {(!narrow || more) && <>
             <Button icon={<DocumentCopy20Regular />} appearance="subtle" onClick={() => navigate('/organizations/duplicates')}>
               {t('duplicates.link')}
             </Button>
             <SavedViews scope="organizations" keys={['search', 'status', 'mine']} />
-            <Button icon={<ArrowDownload20Regular />} onClick={() => void exportToExcel()} disabled={exporting || rows.length === 0}>
+            <Button icon={<ArrowDownload20Regular />} onClick={() => void exportToExcel()} disabled={exporting || Boolean(error) || rows.length === 0 || search.trim() !== debouncedSearch}
+              title={exportCount == null ? undefined : t(mine ? 'portal.exportMine' : 'portal.exportFiltered', { count: exportCount })}>
               {exporting ? t('common.loading') : t('organizations.export.button')}
+              {!exporting && exportCount != null && <span aria-hidden="true"> ({exportCount})</span>}
             </Button>
+            </>}
             {canCreate && (
               <Button appearance="primary" icon={<Add20Regular />} onClick={() => navigate('/organizations/new')}>
                 {t('organizations.new')}
@@ -200,18 +208,24 @@ export function OrganizationsPage() {
           onChange={(value) => setMine(value === 'mine')}
           options={[{ value: 'all', label: t('organizations.scopeAll') }, { value: 'mine', label: t('organizations.scopeMine') }]}
         />
-        <FilterChips
+        {narrow ? <select aria-label={t('organizations.statusFilter')} value={status ?? ''}
+          style={{ maxWidth: '100%', minHeight: 36, borderRadius: 8, font: 'inherit' }}
+          onChange={event => setStatus(event.target.value)}>
+          <option value="">{t('common.all')}{counts ? ' (' + organizationStatuses.reduce((sum, s) => sum + counts[s], 0) + ')' : ''}</option>
+          {organizationStatuses.map(s => <option key={s} value={s}>{t('status.' + s)}{counts ? ' (' + counts[s] + ')' : ''}</option>)}
+        </select> : <FilterChips
           label={t('organizations.statusFilter')}
           value={status ?? ''}
           onChange={(value) => setStatus(value || undefined)}
           options={[
-            { value: '', label: t('common.all'), count: counts ? organizationStatuses.reduce((sum, s) => sum + counts.counts[s], 0) : undefined },
-            ...organizationStatuses.map((s) => ({ value: s, label: t(`status.${s}`), dot: statusDot[s], count: counts?.counts[s] })),
+            { value: '', label: t('common.all'), count: totals.data ? organizationStatuses.reduce((sum, s) => sum + totals.data[s], 0) : undefined },
+            ...organizationStatuses.map((s) => ({ value: s, label: t(`status.${s}`), dot: statusDot[s], count: totals.data?.[s] })),
           ]}
-          countsPending={counts?.pending}
-        />
+          countsPending={totals.isPlaceholderData}
+        />}
       </Toolbar>
 
+      {totals.isError && <ErrorState error={totals.error} onRetry={() => void totals.refetch()} />}
       {withFacts && <NeedsAttentionPanel mine={mine} />}
 
       {error ? (

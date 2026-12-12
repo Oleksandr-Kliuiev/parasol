@@ -38,8 +38,8 @@ export const queuePageSize = 25;
  * newest answer (DEV-12). A new search or filter is read with the previous rows kept in place, so a row someone is clicking does not
  * vanish while the answer is on its way.
  */
-export function useAlertQueue(filters: AlertQueueFilters) {
-  const list = usePagedList<Alert>(['service', 'alerts', 'queue', filters], '/api/v1/service/alerts', queueParams(filters),
+export function useAlertQueue(filters: AlertQueueFilters, revision = '') {
+  const list = usePagedList<Alert>(['service', 'alerts', 'queue', filters, revision], '/api/v1/service/alerts', queueParams(filters),
     { limit: queuePageSize, keepPrevious: true });
   // The queue's answer is a page with its severity counts; the generic list reader types only the paging part of it.
   const pages = list.data?.pages as AlertPage[] | undefined;

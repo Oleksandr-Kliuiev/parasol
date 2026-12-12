@@ -8,7 +8,7 @@ import { signIn } from './support';
 // card, panel or tab that shows it, without a vendor's console. The records come from the Atera and CloudAlly stand-ins through the
 // real worker reads; every name carries the test's own marker, as the e2e database is shared between runs.
 
-const LABEL = 'Search customers, devices and more';
+const LABEL = 'Search Parasoll';
 
 /**
  * Opens the palette unless it is open, and searches for `text`. The shortcut works once the shell is on the page: a key pressed

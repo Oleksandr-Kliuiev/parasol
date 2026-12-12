@@ -1,0 +1,261 @@
+<!doctype html>
+<html lang="ru">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; form-action 'none'; base-uri 'none'">
+<title>Parasoll · Проверка удобства портала</title>
+<style>
+*{box-sizing:border-box}
+:root{color-scheme:light;--ink:#193f36;--sub:#426157;--line:#cbd9d0;--accent:#a43e1e;--cream:#f5f7f3}
+body{background:var(--cream);color:var(--ink);font:16px/1.55 system-ui,sans-serif;margin:0}
+header{background:#123d34;color:white}
+header div,main{width:min(1080px,93vw);margin:auto}
+header div,.bar,.tools{display:flex;gap:12px;flex-wrap:wrap;align-items:center}
+header div,.bar{justify-content:space-between}
+header div{padding:17px 0}
+header strong{letter-spacing:-.035em;font-size:23px}
+header span{font-size:14px;color:#e0ede2}
+main{padding:24px 0 48px}
+h1,h2,p{margin:0}
+h1{font:500 clamp(28px,4.2vw,43px)/1.14 Georgia,serif;letter-spacing:-.035em}
+h2{font-size:21px;line-height:1.25}
+p{margin:8px 0 15px}
+small,.sub{display:block;color:var(--sub);font-size:14px}
+small{margin:7px 0}
+.kicker{color:var(--accent);font-weight:700;letter-spacing:.06em;text-transform:uppercase;font-size:12px;margin-bottom:7px}
+section,aside{border:1px solid var(--line);border-radius:15px;background:white;padding:clamp(14px,2.3vw,26px);min-width:0}
+section+section,.grid{margin-top:16px}
+.grid{display:grid;grid-template-columns:1.32fr 1fr;gap:16px}
+.choices{display:grid;grid-template-columns:minmax(130px,1fr) 1.5fr 1.7fr;gap:15px;margin:20px 0 14px}
+label,legend,summary{font-weight:600;font-size:14px}
+label{display:grid;gap:5px;align-content:start}
+details{padding:10px 0}
+summary{cursor:pointer}
+details p,details li{font-size:15px}
+button,input,select{font:inherit;color:inherit;max-width:100%;min-width:0;border:1px solid #829c93;border-radius:8px;background:white;padding:9px 12px}
+button{min-height:44px;cursor:pointer;font-size:14px;font-weight:600}
+input,select{width:100%;min-height:44px;font-size:16px}
+button:hover:not(:disabled){background:#e6f0e9}
+button.primary{background:var(--ink);color:white;border-color:var(--ink)}
+button.primary:hover:not(:disabled){background:#316757}
+:focus-visible{outline:3px solid #b9481c;outline-offset:3px}
+:disabled{opacity:.53;cursor:default}
+.count{font-variant-numeric:tabular-nums;background:#e1eee5;padding:5px 12px;border-radius:32px;font-weight:650;font-size:15px}
+#timer{display:block;font-size:clamp(33px,5vw,48px);font-weight:430;letter-spacing:-.04em;line-height:1.15;font-variant-numeric:tabular-nums}
+#elapsed{min-height:27px}
+.tools{gap:8px}
+aside .tools{margin-top:15px}
+aside .tools button{flex:1 0 auto}
+.two{display:grid;gap:14px;grid-template-columns:repeat(2,minmax(0,1fr))}
+fieldset{padding:0;border:0;margin:12px 0;min-width:0}
+legend{margin-bottom:6px;padding:0}
+fieldset label{display:flex;align-items:center;gap:10px;font-weight:450;padding:4px 0;cursor:pointer}
+input[type=checkbox]{width:20px;height:20px;min-height:20px;accent-color:var(--ink);margin:0}
+.result{margin-top:14px}
+#status{font-size:15px;color:var(--accent);font-weight:600;min-height:24px;margin:10px 0 0}
+.scroll{overflow-x:auto}
+table{border-collapse:collapse;width:100%;font-size:14px;text-align:left;font-variant-numeric:tabular-nums}
+th,td{border-bottom:1px solid var(--line);padding:9px;vertical-align:top}
+th{background:#edf3ee}
+td button{padding:2px 8px;min-height:32px}
+.flag{font-weight:650;color:var(--accent)}
+[hidden]{display:none!important}
+@media(max-width:760px){.choices,.grid{grid-template-columns:1fr}.choices{gap:9px}main{padding-top:16px}.two{gap:9px}}
+@media print{header,.choices,.grid,#form,.tools,details,button,#status{display:none!important}body,section{background:white;color:black}main{width:100%;padding:0}section{padding:0;border:0}table{font-size:10px}.scroll{overflow:visible}th,td{padding:4px}tr{break-inside:avoid}}
+</style>
+<header><div><strong>Parasoll</strong><span>Проверка портала · 12 декабря 2026</span></div></header>
+<main>
+<div class="bar"><h1>Лист наблюдений</h1><span class="count" id="count">0 из 24 попыток</span></div>
+<p class="sub">Три участника, две версии, четыре задания. Только учебный стенд с вымышленными данными и имитатором PowerOffice.</p>
+<details>
+  <summary>Порядок проверки для ведущего</summary>
+  <ol>
+    <li>Каждый участник выполняет все четыре задания в одной версии, затем повторяет их во второй. Для первого и третьего начните с исходной, для второго с исправленной. Восстановите одинаковые исходные записи перед каждым проходом.</li>
+    <li>Подготовьте клиента Fjell Test AS, пакет с остатком 10 часов, заявку № 7123 и проект Nord. Включайте отказ чтения пакетов только в задании 2. Для задания 3 используйте учебный ответ о получателе. Никаких писем и записей в рабочие системы.</li>
+    <li>Прочитайте участнику только задание. При старте включите таймер. Отметьте первое правильное действие и остановите отсчёт после результата или отказа от задания. Если правильного действия не было, остановите таймер без отметки.</li>
+    <li>Возвратом считайте повторный заход на уже пройденный шаг из-за затруднения. Обязательный возврат из карточки не учитывайте. Запишите каждую подсказку. Не подсказывайте до первой самостоятельной попытки.</li>
+    <li>Сравните обе версии для одного человека и одного задания. Любую ошибку суммы, версии или получателя, потерю ввода или повторную запись разберите до пилота на реальных данных.</li>
+  </ol>
+</details>
+<div class="choices">
+  <label>Участник<select id="person"><option value="1">№ 1</option><option value="2">№ 2</option><option value="3">№ 3</option></select></label>
+  <label>Версия<select id="version"><option value="A">A · До исправлений</option><option value="B">B · После исправлений</option></select></label>
+  <label>Задание<select id="task"></select></label>
+</div>
+<div class="grid">
+  <section>
+    <div class="kicker" id="step"></div>
+    <h2 id="title"></h2>
+    <p id="prompt"></p>
+    <details id="guide"><summary>Критерии для ведущего</summary><p id="criteria"></p></details>
+  </section>
+  <aside>
+    <div class="kicker">Время выполнения</div>
+    <output id="timer" aria-live="off">00:00</output>
+    <small id="elapsed">Первое действие пока не отмечено</small>
+    <div class="tools">
+      <button class="primary" id="start">Старт</button>
+      <button id="first" disabled>Первое действие</button>
+      <button id="stop" disabled>Стоп</button>
+    </div>
+    <small>Секундомер работает и в фоновой вкладке.</small>
+  </aside>
+</div>
+<section id="form" class="result">
+  <div class="two">
+    <div>
+      <h2>Результат попытки</h2>
+      <fieldset>
+        <label>Итог<select id="outcome">
+          <option value="">Выберите результат</option>
+          <option>Выполнено</option><option>Частично</option><option>Не выполнено</option>
+        </select></label>
+      </fieldset>
+      <div class="two">
+        <label>Возвраты<input id="backs" type="number" min="0" max="999" value="0" required></label>
+        <label>Подсказки<input id="hints" type="number" min="0" max="999" value="0" required></label>
+      </div>
+    </div>
+    <fieldset id="issues">
+      <legend>Отметьте замеченные ошибки</legend>
+      <label><input type="checkbox" value="Сумма">Разные суммы</label>
+      <label><input type="checkbox" value="Версия">Выпущена другая версия</label>
+      <label><input type="checkbox" value="Получатель">Неверный получатель</label>
+      <label><input type="checkbox" value="Потеря">Пропали введённые данные</label>
+      <label><input type="checkbox" value="Дубль">Появилась повторная запись</label>
+    </fieldset>
+  </div>
+  <div class="tools"><button id="save" class="primary" disabled>Записать результат</button><button id="cancel" disabled>Сбросить попытку</button></div>
+  <p id="status" role="status"></p>
+</section>
+<section>
+  <div class="bar"><h2>Сравнение версий</h2><div class="tools">
+    <button id="csv" disabled>Скачать CSV</button><button id="print" disabled>Печать</button>
+  </div></div>
+  <p class="sub" id="summary">Результатов пока нет. Все отметки хранятся только в открытой вкладке. Перед закрытием скачайте CSV или распечатайте таблицу.</p>
+  <div class="scroll" role="region" aria-label="Результаты по участникам" tabindex="0" hidden>
+    <table><thead><tr><th>Участник</th><th>Задание</th><th>Версия</th><th>Первое действие, с</th><th>Всего, с</th><th>Возвраты</th><th>Подсказки</th><th>Итог</th><th>Ошибки</th></tr></thead><tbody id="rows"></tbody></table>
+  </div>
+  <small>A — исходная версия. B — после исправлений. Прочерк в графе первого действия означает, что оно не отмечено.</small>
+</section>
+</main>
+<script>
+'use strict';
+const tasks = [
+  ['Предложение',
+   'Составьте предложение для Fjell Test AS на 12 месяцев. Каждый месяц клиент платит 1 000 NOK за поддержку и по 750 NOK за два места. Затем измените цену за место на 800 NOK. Выпустите PDF и назовите итог без НДС.',
+   'Первое действие — открыть форму предложения. Перед правкой должно быть 2 500 NOK в месяц и 30 000 NOK за год. После правки — 2 600 и 31 200 NOK. Сверьте обе строки, клиента, версию и суммы в редакторе, после повторного открытия и в PDF. Письмо не отправляйте.'],
+  ['Пакет часов',
+   'Посмотрите остаток часов у Fjell Test AS. Если данные недоступны, объясните, что сейчас известно, и попробуйте проверить снова.',
+   'Первое действие — поиск клиента или переход к его договорам. Смоделируйте отказ чтения пакетов. После появления предупреждения восстановите чтение. Сотрудник должен отличить ошибку от нулевого остатка и найти 10 часов.'],
+  ['Регистрация времени',
+   'Запишите 45 минут удалённой работы по заявке № 7123 для Fjell Test AS. Проверьте назначение записи в PowerOffice. Сначала назовите клиента, дату, время и проект, затем подтвердите на учебном стенде.',
+   'Первое действие — открыть заявку или форму времени. После возврата из имитации входа видны правильная дата, клиент, заявка и 0,75 ч. Проект Nord. До подтверждения нет записи у получателя, после него ровно одна. На стенде с реальным подключением остановитесь до начала задания.'],
+  ['Поиск проекта',
+   'Найдите проект Nord. Откройте его и вернитесь к найденным результатам. Продолжите работу с той же строкой.',
+   'Первое действие — открыть проекты или найти этот раздел в общем поиске. Проверьте сохранность запроса и фильтров, позицию в списке и фокус на открытом ранее проекте.']
+];
+const el = id => document.getElementById(id);
+const inputs = ['outcome','hints','backs'].map(el);
+const issues = Array.from(document.querySelectorAll('#issues input'));
+const entries = new Map();
+let run = null, changed = false;
+const seconds = () => Math.max(0, Math.round((performance.now() - run.start) / 1000));
+const time = n => [Math.floor(n / 60), n % 60].map(i => String(i).padStart(2, '0')).join(':');
+const key = () => [el('person').value,el('task').value,el('version').value].join('-');
+tasks.forEach(([name], i) => el('task').add(new Option((i + 1) + ' · ' + name, i)));
+const order = Array.from(['1','2','3'], p => (p === '2' ? ['B','A'] : ['A','B']).flatMap(v =>
+  tasks.map((_, i) => [p,String(i),v]))).flat();
+function controls() {
+  const active = run && run.end == null;
+  for (const id of ['person','task','version','start']) el(id).disabled = !!run;
+  for (const node of [...inputs,...issues]) node.disabled = !run;
+  el('first').disabled = !active || run.first != null;
+  el('stop').disabled = !active;
+  el('save').disabled = !run || active;
+  el('cancel').disabled = !run;
+  el('csv').disabled = el('print').disabled = !entries.size;
+}
+function refresh() {
+  const person = el('person').value;
+  const name = tasks[el('task').selectedIndex];
+  el('step').textContent = 'Участник ' + person + ' · Проход ' +
+    ((person === '2') === (el('version').value === 'B') ? 1 : 2) + ' из 2';
+  el('title').textContent = name[0]; el('prompt').textContent = name[1]; el('criteria').textContent = name[2];
+  el('guide').open = false;
+  const row = entries.get(key());
+  el('timer').textContent = time(row?.duration ?? 0);
+  el('elapsed').textContent = row?.first != null ? 'Первое действие через ' + row.first + ' с' : 'Первое действие пока не отмечено';
+  el('start').textContent = row ? 'Повторить' : 'Старт';
+  el('outcome').value = row?.result ?? '';
+  el('backs').value = row?.backs ?? 0; el('hints').value = row?.hints ?? 0;
+  for (const box of issues) box.checked = row?.issues.includes(box.value) ?? false;
+  el('status').textContent = row ? 'Попытка записана. Повтор заменит результат только после сохранения.' : '';
+  controls();
+}
+function table() {
+  const rows = [...entries.values()].sort((a,b) => a.key.localeCompare(b.key));
+  const flagged = rows.filter(row => row.issues.length > 0);
+  el('count').textContent = rows.length + ' из 24 попыток';
+  el('summary').textContent = 'С ошибками — ' + flagged.length + '. Выполнено без подсказок и ошибок — ' +
+    rows.filter(row => row.result === 'Выполнено' && !row.hints && !row.issues.length).length +
+    '. Результаты находятся в этой вкладке. Скачайте CSV или распечатайте таблицу до закрытия.';
+  el('rows').replaceChildren();
+  for (const row of rows) {
+    const tr = el('rows').insertRow();
+    for (const value of [row.person, row.task, row.version, row.first ?? '—', row.duration, row.backs, row.hints, row.result, row.issues.join(', ') || '—']) {
+      tr.insertCell().textContent = String(value);
+    }
+    if (row.issues.length) tr.lastChild.className = 'flag';
+  }
+  document.querySelector('.scroll').hidden = false;
+}
+el('person').onchange = () => {el('version').value = el('person').value === '2' ? 'B' : 'A'; el('task').selectedIndex = 0; refresh();};
+el('version').onchange = el('task').onchange = refresh;
+el('start').onclick = () => {
+  if (entries.has(key()) && !confirm('Начать повторную попытку? Предыдущий результат останется до сохранения новой попытки.')) return;
+  run = { start: performance.now(), first:null, end:null };
+  el('timer').textContent='00:00'; el('elapsed').textContent='Первое действие пока не отмечено';
+  el('status').textContent=''; el('outcome').value=''; el('backs').value=el('hints').value=0;
+  for (const node of issues) node.checked=false;
+  controls(); el('first').focus({preventScroll:true});
+};
+setInterval(() => {if (run && run.end == null) el('timer').textContent = time(seconds());}, 250);
+el('first').onclick = () => {
+  run.first=seconds(); el('elapsed').textContent='Первое действие через ' + run.first + ' с'; controls();
+  el('stop').focus({preventScroll:true});
+};
+el('stop').onclick = () => {
+  run.end=seconds(); el('timer').textContent=time(run.end); controls(); el('outcome').focus();
+};
+el('cancel').onclick = () => {
+  if (!confirm('Сбросить незаписанную попытку?')) return;
+  run = null; refresh();
+};
+el('save').onclick = () => {
+  if (!el('outcome').value) { el('status').textContent='Укажите результат задания.'; el('outcome').focus(); return; }
+  for (const input of inputs) if (!input.reportValidity()) return;
+  entries.set(key(), { key:key(), person:el('person').value, task:el('title').textContent, version:el('version').value,
+    first:run.first, duration:run.end, backs:Number(el('backs').value), hints:Number(el('hints').value), result:el('outcome').value,
+    issues:issues.filter(box=>box.checked).map(box=>box.value) });
+  const last = order.findIndex(item => item.join('-') === key());
+  const next = [...order.slice(last+1),...order.slice(0,last)].find(item => !entries.has(item.join('-')));
+  changed=true; run=null;
+  if (next) [el('person').value,el('task').value,el('version').value]=next;
+  refresh(); table();
+  el('status').textContent = next ? 'Результат записан. Выбрана следующая попытка.' : 'Все попытки записаны. Сохраните результаты.';
+  if (next) el('title').scrollIntoView({block:'center'});
+};
+el('csv').onclick = () => {
+  const lines = Array.from(document.querySelectorAll('tr'), row =>
+    Array.from(row.cells, cell => '"' + cell.textContent.replaceAll('"','""') + '"').join(','));
+  const url = URL.createObjectURL(new Blob(['\uFEFF',lines.join('\r\n')],{type:'text/csv;charset=utf-8'}));
+  const link=document.createElement('a');
+  link.href=url; link.download='parasoll-pilot.csv'; link.click(); setTimeout(()=>URL.revokeObjectURL(url),1000);
+  changed=false;
+};
+el('print').onclick=()=>window.print();
+addEventListener('beforeunload',event => {if (changed || run) event.preventDefault();});
+refresh();
+</script>
+</html>

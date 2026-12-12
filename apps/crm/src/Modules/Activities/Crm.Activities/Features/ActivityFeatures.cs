@@ -159,17 +159,17 @@ internal sealed class ActivityService(
             var open = ActivityStatus.Open;
             if (dueText.Length == 0)
             {
-                // The cursor's row has no due date (sorted first in its rank): later come rows with one, then older rows without.
+                // Undated rows follow all deadlines. Continue within that section in descending creation order.
                 activities = activities.Where(a => (a.Status == open ? 0 : 1) > rank ||
                     ((a.Status == open ? 0 : 1) == rank &&
-                     ((a.Status == open ? a.DueAt : null) != null ||
-                      a.CreatedAt < created || (a.CreatedAt == created && a.Id.CompareTo(after.Id) < 0))));
+                     (a.Status == open ? a.DueAt : null) == null &&
+                     (a.CreatedAt < created || (a.CreatedAt == created && a.Id.CompareTo(after.Id) < 0))));
             }
             else if (DateTimeOffset.TryParseExact(dueText, "O", CultureInfo.InvariantCulture, DateTimeStyles.None, out var due))
             {
                 activities = activities.Where(a => (a.Status == open ? 0 : 1) > rank ||
                     ((a.Status == open ? 0 : 1) == rank &&
-                     ((a.Status == open ? a.DueAt : null) > due ||
+                     ((a.Status == open ? a.DueAt : null) == null || (a.Status == open ? a.DueAt : null) > due ||
                       ((a.Status == open ? a.DueAt : null) == due && (a.CreatedAt < created || (a.CreatedAt == created && a.Id.CompareTo(after.Id) < 0))))));
             }
         }
@@ -177,6 +177,7 @@ internal sealed class ActivityService(
         var limit = KeysetCursor.ClampLimit(query.Limit);
         var page = await activities
             .OrderBy(a => a.Status == ActivityStatus.Open ? 0 : 1)
+            .ThenBy(a => a.Status == ActivityStatus.Open && a.DueAt != null ? 0 : 1)
             .ThenBy(a => a.Status == ActivityStatus.Open ? a.DueAt : null)
             .ThenByDescending(a => a.CreatedAt)
             .ThenByDescending(a => a.Id)

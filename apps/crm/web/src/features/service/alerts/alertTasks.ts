@@ -100,12 +100,13 @@ export async function createAlertTask(body: {
  * The tasks the shown alerts already have: one lookup per page of rows (never one per row), merged into one map. A page whose
  * lookup failed leaves its rows without task facts; the rows then offer the dialog, which reads the alert's task itself.
  */
-export function useAlertTaskLinks(pages: readonly (readonly string[])[], enabled = true) {
+export function useAlertTaskLinks(pages: readonly (readonly string[])[], enabled = true, revision = '') {
   const { read, user } = useAlertTaskAccess();
   const scope = JSON.stringify([user.id, [...user.permissions].sort()]);
   return useQueries({
     queries: pages.filter((ids) => ids.length > 0).map((ids) => ({
-      queryKey: alertTaskKeys.lookup(ids, scope),
+      queryKey: [...alertTaskKeys.lookup(ids, scope), revision],
+      gcTime: revision ? 0 : undefined,
       enabled: enabled && read,
       retry: false,
       staleTime: 30_000,

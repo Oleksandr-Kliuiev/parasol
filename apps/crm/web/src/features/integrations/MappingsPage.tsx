@@ -211,7 +211,7 @@ export function MappingsPage() {
       {records.error ? (
         <ErrorState error={records.error} onRetry={() => void records.refetch()} />
       ) : (
-        <ScrollTable>
+        <ScrollTable mobileCards>
           <Table className={mergeClasses(table.min880, table.roomy)} aria-label={t('mappings.title')} aria-busy={stale || undefined}>
             <TableHeader>
               <TableRow>

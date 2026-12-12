@@ -170,6 +170,13 @@ public static class VendorActionEndpoints
             .WithMetadata(new RequestSizeLimitAttribute(16 * 1024))
             .AllowedInMaintenance();
 
+        group.MapGet("/by-command/{commandKey:guid}", async (Guid commandKey, VendorActionReader reader, HttpContext http, CancellationToken ct) =>
+            {
+                NoStore(http);
+                return (await reader.ByCommandAsync(commandKey, ct)).ToHttpResult(item => WithEtag(http, item, Results.Ok(item)));
+            })
+            .RequirePermission(ReadPermissions);
+
         group.MapGet("/{id:guid}", async (Guid id, VendorActionReader reader, HttpContext http, CancellationToken ct) =>
             {
                 NoStore(http);

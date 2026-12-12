@@ -24,7 +24,7 @@ export function AlertTaskSection({ alert, onNavigate }: { alert: Alert; onNaviga
   const close = () => {
     setAssigning(false);
     // Assign is gone once the task exists: focus moves to the section that now names it, not out of the panel.
-    if (made) queueMicrotask(() => headingRef.current?.focus());
+    if (made) requestAnimationFrame(() => headingRef.current?.focus());
   };
   return <section aria-labelledby={heading}>
     <h3 id={heading} ref={headingRef} tabIndex={-1} className={styles.title}>{t('alerts.detail.task')}</h3>

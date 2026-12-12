@@ -1,3 +1,4 @@
+import { NARROW_SCREEN, useMediaQuery } from '../../shared/utils/useMediaQuery';
 import { useId, useRef } from 'react';
 import { makeStyles } from '@fluentui/react-components';
 import { useTranslation } from 'react-i18next';
@@ -24,6 +25,7 @@ export function MyDayLayoutSwitch({ options, value, onChange, failed }: {
 }) {
   const { t } = useTranslation();
   const styles = useStyles();
+  const narrow = useMediaQuery(NARROW_SCREEN);
   const label = useId();
   const root = useRef<HTMLDivElement>(null);
   // It rises with the section jumps beside it.
@@ -31,8 +33,13 @@ export function MyDayLayoutSwitch({ options, value, onChange, failed }: {
   if (options.length < 2) return null;
   return (<>
     <div ref={root} className={styles.root}>
+      {narrow ? <select style={{ minHeight: 34, borderRadius: 8, maxWidth: '100%', font: 'inherit' }}
+        aria-label={t('myDay.layout.label')} value={value} onChange={event => onChange(event.target.value as MyDayProfile)}>
+        {options.map(option => <option key={option} value={option}>{t('myDay.layout.' + option)}</option>)}
+      </select> : <>
       <span id={label} className={styles.label}>{t('myDay.layout.label')}</span>
       <SegmentedChoice labelledBy={label} options={options.map((option) => ({ value: option, label: t(`myDay.layout.${option}`) }))} value={value} onChange={onChange} />
+      </>}
     </div>
     <p role="status" className={failed ? styles.failed : styles.quiet}>{failed ? t('myDay.layout.saveFailed') : ''}</p>
   </>);

@@ -1,3 +1,6 @@
+import { useUnsavedChanges } from '../../shared/forms/useUnsavedChanges';
+import { UnsavedChangesDialog } from '../../shared/forms/UnsavedChangesDialog';
+import { ErrorState } from '../../shared/components/ErrorState';
 import { useId, useState } from 'react';
 import { Button, Checkbox, Field, MessageBar, MessageBarBody, Select, Spinner, Switch, Text, makeStyles } from '@fluentui/react-components';
 import { Mail16Regular } from '@fluentui/react-icons';
@@ -27,9 +30,10 @@ export function NotificationPreferencesPanel() {
   const kindsLabel = useId();
   const { t } = useTranslation();
   const notify = useNotify();
-  const { data, isPending } = useNotificationPreferences();
+  const { data, isPending, error, refetch } = useNotificationPreferences();
   const save = useSaveNotificationPreferences();
   const [draft, setDraft] = useState<{ emailEnabled: boolean; digestHour: number; mutedKinds: NotificationKind[] } | null>(null);
+  const { blocker } = useUnsavedChanges(draft !== null);
   const current = draft ?? (data ? { emailEnabled: data.emailEnabled, digestHour: data.digestHour, mutedKinds: data.mutedKinds } : null);
 
   const submit = async () => {
@@ -45,7 +49,9 @@ export function NotificationPreferencesPanel() {
 
   return (
     <Panel title={t('notifications.preferences')} icon={<Mail16Regular />}>
-      {isPending || !current ? (
+      <UnsavedChangesDialog blocker={blocker} />
+      {error && <ErrorState error={error} onRetry={() => void refetch()} />}
+      {!current && error ? null : isPending || !current ? (
         <Spinner label={t('common.loading')} />
       ) : (
         <div className={styles.preferences}>

@@ -1,4 +1,7 @@
-import { useMemo, useState } from 'react';
+import { Fragment, useMemo } from 'react';
+import { useLocation, useNavigate, useSearchParams } from 'react-router';
+import { SlaBreaches } from './SlaBreaches';
+import { TicketPanel } from './tickets/TicketPanel';
 import {
   Badge,
   Dropdown,
@@ -28,9 +31,14 @@ import { monthName } from '../time/monthName';
 import { useCatalogStyles } from '../catalog/styles';
 import { useSlaReport } from './api';
 import type { SlaOrganizationRow } from './types';
+import { useMediaQuery } from '../../shared/utils/useMediaQuery';
 import { ScrollTable } from '../../shared/components/ScrollTable';
 
 const useStyles = makeStyles({
+  cards: { display: 'grid', gap: '12px', listStyleType: 'none', padding: 0, margin: 0 },
+  card: { minWidth: 0, padding: '14px', border: '1px solid ' + h.line, borderRadius: '16px', backgroundColor: h.surface,
+    overflowWrap: 'anywhere', '& dl': { display: 'grid', gap: '8px 10px', gridTemplateColumns: 'minmax(0,1fr) minmax(0,1fr)', marginBottom: 0 },
+    '& dt': { color: h.muted }, '& dd': { textAlign: 'end', margin: 0 } },
   month: { minWidth: '200px' },
   breach: { color: h.muted, fontSize: '12.5px', lineHeight: '18px' },
   breaches: { color: h.emberT, fontSize: '12.5px', lineHeight: '18px' },
@@ -52,18 +60,63 @@ const lastMonths = (count: number) => {
 /** SLA report per customer (FR-SRV-04): response and resolution measured in the support hours of their contract. */
 export function SlaReportPage() {
   const styles = useStyles();
+  const narrow = useMediaQuery('(max-width: 820px)');
   const stat = useStatFitStyles();
   const catalog = useCatalogStyles();
   const flush = useFlushStyles();
   const { t, i18n } = useTranslation();
   const months = useMemo(() => lastMonths(12), []);
   const periodName = (value: string) => monthName(Number(value.slice(0, 4)), Number(value.slice(5, 7)), i18n.language);
-  const [period, setPeriod] = useState(months[0]!);
+  const [params, setParams] = useSearchParams();
+  const navigate = useNavigate();
+  const location = useLocation();
+  const month = params.get('period');
+  const period = month && months.includes(month) ? month : months[0]!;
+  const setPeriod = (value: string) => setParams({ period: value }, { replace: true });
   const { data, error, isPending, refetch } = useSlaReport(period);
-  const measured = (data?.tickets ?? 0) > 0;
+  const rows = data?.organizations ?? [];
+  const responseTotal = rows.reduce((sum, row) => sum + row.responseMeasured, 0);
+  const resolutionTotal = rows.reduce((sum, row) => sum + row.resolutionMeasured, 0);
+  const openOverdue = rows.reduce((sum, row) => sum + (row.openOverdue ?? 0), 0);
+  const openTicket = (ticket: string) => setParams({ period, ticket }, { state: { fromSla: true } });
 
+  const labels = ['customer', 'policy', 'tickets', 'response', 'resolution', 'median'] as const;
+  const cells = (row: SlaOrganizationRow) => ({
+    customer: <>
+        <AppLink to={`/organizations/${row.organizationId}?tab=drift`} className={styles.customer}>{row.organizationName}</AppLink>
+        {row.breachCount > 0 && <SlaBreaches key={period} row={row} period={period} openTicket={openTicket} />}
+        {Boolean(row.openOverdue) && <div className={styles.breaches}>{t('portal.openOverdue', { count: row.openOverdue })}</div>}
+    </>,
+    policy: <>
+        {row.policyName ? (
+          <>
+            <span className={styles.customer}>{row.policyName}</span>
+            <div className={styles.breach}>
+              {[row.contractNumber, row.coverage ? t(`contracts.coverages.${row.coverage}`) : null].filter(Boolean).join(' · ')}
+            </div>
+          </>
+        ) : (
+          <Badge appearance="tint" color="warning">
+            {t('sla.noPolicy')}
+          </Badge>
+        )}
+    </>,
+    tickets: <>
+        {row.tickets}
+        <div className={styles.breach}>{t('sla.resolvedOf', { resolved: row.resolved })}</div>
+    </>,
+    response: percent(row, 'response', t),
+    resolution: percent(row, 'resolution', t),
+    median: <>
+        {row.medianResponseMinutes === null ? '—' : t('sla.minutes', { minutes: formatNumber(row.medianResponseMinutes, 1) })}
+    </>,
+  });
   return (
     <>
+      <TicketPanel ticketId={params.get('ticket')} onClose={() => {
+        if ((location.state as { fromSla?: boolean } | null)?.fromSla) void navigate(-1);
+        else setPeriod(period);
+      }} />
       <PageHeader title={t('sla.title')} subtitle={t('sla.subtitle')} />
 
       <Toolbar>
@@ -100,73 +153,53 @@ export function SlaReportPage() {
                 tone="saffron"
                 label={t('sla.tiles.response')}
                 // A share of no tickets is not a missed target: nothing was measured, and the tile says so.
-                value={measured ? `${formatNumber(data.responseMetPct, 1)} %` : '—'}
-                note={measured ? t('sla.tiles.target', { pct: TARGET_PCT }) : t('sla.tiles.notMeasured')}
-                status={measured && data.responseMetPct < TARGET_PCT ? 'bad' : undefined}
+                value={responseTotal > 0 ? `${formatNumber(data.responseMetPct, 1)} %` : '—'}
+                note={responseTotal > 0 ? t('portal.slaRate', { met: rows.reduce((sum, row) => sum + row.responseMet, 0), total: responseTotal, goal: TARGET_PCT }) : t('sla.tiles.notMeasured')}
+                status={responseTotal > 0 && data.responseMetPct < TARGET_PCT ? 'bad' : undefined}
               />
               <StatTile
                 icon={<CheckmarkCircle16Regular />}
                 tone="spruce"
                 label={t('sla.tiles.resolution')}
-                value={measured ? `${formatNumber(data.resolutionMetPct, 1)} %` : '—'}
-                note={measured ? t('sla.tiles.target', { pct: TARGET_PCT }) : t('sla.tiles.notMeasured')}
-                status={measured && data.resolutionMetPct < TARGET_PCT ? 'bad' : undefined}
+                value={resolutionTotal > 0 ? `${formatNumber(data.resolutionMetPct, 1)} %` : '—'}
+                note={resolutionTotal > 0 ? t('portal.slaRate', { met: rows.reduce((sum, row) => sum + row.resolutionMet, 0), total: resolutionTotal, goal: TARGET_PCT }) : t('sla.tiles.notMeasured')}
+                status={resolutionTotal > 0 && data.resolutionMetPct < TARGET_PCT ? 'bad' : undefined}
               />
             </StatGrid>
 
+            {openOverdue > 0 && <p role="status">{t('portal.openOverdue', { count: openOverdue })}</p>}
             {data.organizations.length === 0 ? (
               <div className={catalog.tableWrap}>
                 <EmptyState icon={<ShieldTask24Regular />} message={t('sla.empty')} />
               </div>
+            ) : narrow ? (
+              <ul aria-label={t('sla.title')} className={styles.cards}>
+                {rows.map(row => {
+                  const values = cells(row);
+                  return <li className={styles.card} key={row.organizationId}>
+                    {values.customer}
+                    <dl>{labels.slice(1).map(label => <Fragment key={label}>
+                      <dt>{t('sla.fields.' + label)}</dt><dd>{values[label]}</dd>
+                    </Fragment>)}</dl>
+                  </li>;
+                })}
+              </ul>
             ) : (
               <ScrollTable className={catalog.tableWrap}>
                 <Table className={mergeClasses(catalog.table, flush.cells)} aria-label={t('sla.title')}>
                   <TableHeader>
                     <TableRow>
-                      <TableHeaderCell>{t('sla.fields.customer')}</TableHeaderCell>
-                      <TableHeaderCell>{t('sla.fields.policy')}</TableHeaderCell>
-                      <TableHeaderCell className={catalog.number}>{t('sla.fields.tickets')}</TableHeaderCell>
-                      <TableHeaderCell className={catalog.number}>{t('sla.fields.response')}</TableHeaderCell>
-                      <TableHeaderCell className={catalog.number}>{t('sla.fields.resolution')}</TableHeaderCell>
-                      <TableHeaderCell className={catalog.number}>{t('sla.fields.median')}</TableHeaderCell>
+                      {labels.map((label, index) => <TableHeaderCell key={label} className={index >= 2 ? catalog.number : undefined}>
+                        {t('sla.fields.' + label)}
+                      </TableHeaderCell>)}
                     </TableRow>
                   </TableHeader>
                   <TableBody>
-                    {data.organizations.map((row) => (
-                      <TableRow key={row.organizationId}>
-                        <TableCell>
-                          <AppLink to={`/organizations/${row.organizationId}?tab=service`} className={styles.customer}>{row.organizationName}</AppLink>
-                          {row.breaches.length > 0 && (
-                            <div className={styles.breaches}>
-                              {[t('sla.breachList', { count: row.breachCount }), row.breaches.slice(0, 3).map((b) => `#${b.externalId}`).join(', ')].join(' · ')}
-                            </div>
-                          )}
-                        </TableCell>
-                        <TableCell>
-                          {row.policyName ? (
-                            <>
-                              <span className={styles.customer}>{row.policyName}</span>
-                              <div className={styles.breach}>
-                                {[row.contractNumber, row.coverage ? t(`contracts.coverages.${row.coverage}`) : null].filter(Boolean).join(' · ')}
-                              </div>
-                            </>
-                          ) : (
-                            <Badge appearance="tint" color="warning">
-                              {t('sla.noPolicy')}
-                            </Badge>
-                          )}
-                        </TableCell>
-                        <TableCell className={catalog.number}>
-                          {row.tickets}
-                          <div className={styles.breach}>{t('sla.resolvedOf', { resolved: row.resolved })}</div>
-                        </TableCell>
-                        <TableCell className={catalog.number}>{percent(row, 'response', t)}</TableCell>
-                        <TableCell className={catalog.number}>{percent(row, 'resolution', t)}</TableCell>
-                        <TableCell className={catalog.number}>
-                          {row.medianResponseMinutes === null ? '—' : t('sla.minutes', { minutes: formatNumber(row.medianResponseMinutes, 0) })}
-                        </TableCell>
-                      </TableRow>
-                    ))}
+                    {rows.map(row => {
+                      const values = cells(row);
+                      return <TableRow key={row.organizationId}>{labels.map((label, index) =>
+                        <TableCell key={label} className={index >= 2 ? catalog.number : undefined}>{values[label]}</TableCell>)}</TableRow>;
+                    })}
                   </TableBody>
                 </Table>
               </ScrollTable>

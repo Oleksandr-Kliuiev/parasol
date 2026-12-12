@@ -93,7 +93,7 @@ export function ContactPage() {
         actions={
           canPrivacy ? (
             // DEV-11: the person's name goes along in the navigation state, not in the address.
-            <Button onClick={() => navigate(`/admin/privacy/new?subjectKind=Contact&subjectId=${contact.id}`, { state: { subjectName: fullName } })}>
+            <Button onClick={() => navigate(`/admin/privacy/new?subjectKind=Contact&subjectId=${contact.id}`, { state: { subjectName: fullName, subjectId: contact.id, subjectKind: 'Contact', organization: firstOrganization?.organizationName } })}>
               {t('privacy.new.button')}
             </Button>
           ) : undefined

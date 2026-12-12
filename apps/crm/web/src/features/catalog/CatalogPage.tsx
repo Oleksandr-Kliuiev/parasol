@@ -1,4 +1,6 @@
-import { useState } from 'react';
+import { useListReturn, useListState } from '../../shared/utils/useListReturn';
+import { useNotify } from '../../shared/components/useNotify';
+import { useEffect, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router';
 import {
   Badge,
@@ -54,7 +56,16 @@ export function CatalogPage() {
   const navigate = useNavigate();
   const canWrite = useCan(Permissions.catalogWrite);
   const [params, setParams] = useSearchParams();
-  const tab = (params.get('tab') as TabValue | null) ?? 'products';
+  const notify = useNotify();
+  const requested = params.get('tab');
+  const tab: TabValue = requested === 'categories' || requested === 'price-lists' ? requested : 'products';
+  useEffect(() => {
+    if (requested === null || requested === tab) return;
+    const next = new URLSearchParams(params);
+    next.delete('tab');
+    setParams(next, { replace: true });
+    notify(t('portal.tabFallback'), 'info');
+  }, [notify, params, requested, setParams, t, tab]);
   const [creating, setCreating] = useState<TabValue | null>(null);
   const restoreFocusTarget = useRestoreFocusTarget();
 
@@ -98,15 +109,16 @@ function ProductsTab() {
   const { t } = useTranslation();
   const canSeeCost = useCan(Permissions.financeCostRead);
   const narrow = useMediaQuery(NARROW_SCREEN);
-  const [search, setSearch] = useState('');
-  const [type, setType] = useState<ProductType | null>(null);
-  const [showInactive, setShowInactive] = useState(false);
+  const [search, setSearch] = useListState('search', '');
+  const [type, setType] = useListState<ProductType | null>('type', null);
+  const [showInactive, setShowInactive] = useListState('showInactive', false);
   const debounced = useDebouncedValue(search.trim());
-  const { data, error, isPending, isPlaceholderData, refetch, hasNextPage, fetchNextPage, isFetchingNextPage } = useProducts({
+  const { data, error, isPending, isPlaceholderData, isFetching, refetch, hasNextPage, fetchNextPage, isFetchingNextPage } = useProducts({
     search: debounced,
     type,
     active: showInactive ? null : true,
   });
+  useListReturn({ data, hasNextPage, fetchNextPage, isFetching, error });
   const rows = data?.pages.flatMap((p) => p.items) ?? [];
   const filtered = Boolean(debounced || type);
   // While another search or filter is read, the previous rows stay where they are, so a click on one still lands. They are not its

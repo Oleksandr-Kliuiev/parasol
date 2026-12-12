@@ -6,7 +6,7 @@ import { renderRoutes, testUser } from '../test/renderWithProviders';
 import { formatDate } from '../shared/utils/format';
 import { GlobalSearch } from './GlobalSearch';
 
-const LABEL = 'Search customers, devices and more';
+const LABEL = 'Search Parasoll';
 
 const response: SearchResponse = {
   query: 'fjord',
@@ -50,6 +50,32 @@ afterEach(() => {
 });
 
 describe('GlobalSearch', () => {
+  it('opens a permitted ticket by #number and keeps bare numbers available for organization search', async () => {
+    const fetch = vi.fn(async (url: string) => json(url.includes('%23756198')
+      ? { query: '#756198', groups: [{ group: 'tickets', items: [{ id: 'ticket-id', title: '#756198 Filserveren', subtitle: 'Synthetic AS',
+          url: '/tickets?ticket=ticket-id', facts: { status: 'Open', open: 'true' } }] }] }
+      : { ...response, query: '756198' }));
+    vi.stubGlobal('fetch', fetch);
+    const { router } = renderRoutes([{ path: '*', element: <GlobalSearch /> }], '/', testUser(['service.read', 'customers.read']));
+    const box = screen.getByRole('combobox');
+    await userEvent.type(box, '#756198');
+    expect(await screen.findByRole('option', { name: /Filserveren/ })).toBeVisible();
+    await userEvent.keyboard('{Enter}');
+    await waitFor(() => expect(router.state.location.pathname + router.state.location.search).toBe('/tickets?ticket=ticket-id'));
+    await userEvent.type(box, '756198{Enter}');
+    await waitFor(() => expect(router.state.location.pathname).toBe('/organizations/o1'));
+  });
+
+  it('does not query or offer tickets without service access', async () => {
+    const fetch = vi.fn(async () => new Response(JSON.stringify({ groups: [] })));
+    vi.stubGlobal('fetch', fetch);
+    renderRoutes([{ path: '*', element: <GlobalSearch /> }], '/', testUser(['customers.read']));
+    await userEvent.type(screen.getByRole('combobox'), '#756198');
+    await waitFor(() => expect(fetch).toHaveBeenCalledOnce());
+    expect(fetch).toHaveBeenCalledWith('/api/v1/search?q=%23756198&take=6', expect.anything());
+    expect(screen.queryByText(/Find ticket/)).toBeNull();
+  });
+
   it('shows grouped results and opens the selected one with the keyboard', async () => {
     const fetch = vi.fn().mockResolvedValue(new Response(JSON.stringify(response), { status: 200 }));
     vi.stubGlobal('fetch', fetch);
@@ -234,4 +260,18 @@ describe('GlobalSearch', () => {
     // The button went while the search was read again: focus is back in the field, not lost on the page.
     expect(screen.getByRole('combobox', { name: LABEL })).toHaveFocus();
   });
+});
+
+it('never navigates to the previous customer during the debounce window', async () => {
+  vi.stubGlobal('fetch', vi.fn(async (url: string) => json(url.includes('oslo') ? {
+    query: 'oslo', groups: [{ group: 'organizations', items: [{ id: 'o2', title: 'Oslo', url: '/organizations/o2' }] }],
+  } : response)));
+  const user = userEvent.setup();
+  const { router } = renderRoutes([{ path: '*', element: <GlobalSearch /> }], '/');
+  const box = screen.getByRole('combobox', { name: LABEL });
+  await user.type(box, 'fjord'); await screen.findAllByRole('option');
+  await user.clear(box); await user.type(box, 'oslo');
+  expect(screen.queryByText('Fjord IT AS')).toBeNull();
+  await user.keyboard('{ArrowDown}{Enter}');
+  await waitFor(() => expect(router.state.location.pathname).toBe('/organizations/o2'));
 });

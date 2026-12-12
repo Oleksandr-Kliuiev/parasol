@@ -11,11 +11,11 @@ import { ErrorState } from '../../shared/components/ErrorState';
 import { PageHeader } from '../../shared/components/PageHeader';
 import { Panel } from '../../shared/components/Panel';
 import { OrganizationStatusBadge, RegistryStatusBadge } from '../../shared/components/StatusBadges';
-import { registryWarningStatuses } from '../../shared/utils/registry';
+import { ListFooter } from '../../shared/components/ListFooter';
 import { formatOrgNumber } from '../../shared/utils/orgNumber';
 import { useOrganizations } from '../organizations/api';
 import { RemindersPanel } from '../contracts/RemindersPanel';
-import { MyTasksPanel } from '../activities/MyTasksPanel';
+import { MyTasksPanel, type TaskSummary } from '../activities/MyTasksPanel';
 import { TimeEntryDialogHost } from '../time/TimeEntryDialog';
 import { todayIso } from '../../shared/utils/format';
 import { MyDaySection, MyDaySectionLinks } from './MyDaySections';
@@ -86,6 +86,7 @@ export function MyDayPage() {
   const canApproveHours = useCan(Permissions.timeManage);
   const canRegisterHours = useCan(Permissions.timeOwn);
   // The day's most frequent entry, as the reference puts its main action in the page header.
+  const [tasks, setTasks] = useState<TaskSummary>();
   const [registering, setRegistering] = useState(false);
   const restoreFocusTarget = useRestoreFocusTarget();
   // The person's own choice (M38): with full access for everybody, a layout by permissions would show everybody billing first.
@@ -95,10 +96,16 @@ export function MyDayPage() {
   // panels instead of under them; one column shows it in the profile's order. The DOM follows what is shown, so the
   // reading and focus order is the visual order at every width.
   const wide = useMediaQuery(WIDE_MY_DAY);
+  const mobile = useMediaQuery('(max-width: 600px)');
+  const urgentFirst = mobile && canService && profile === 'work';
   const mainSections = wide ? mainOrder[profile].filter((name) => name !== 'tasks') : mainOrder[profile];
-  const { data, error, isPending, refetch } = useOrganizations({ accountManagerId: user.id, limit: 200 });
-  const organizations = data?.pages.flatMap((p) => p.items) ?? [];
-  const warnings = organizations.filter((o) => registryWarningStatuses.includes(o.registryStatus));
+  const clients = useOrganizations({ accountManagerId: user.id, limit: 5 });
+  const registry = useOrganizations({ accountManagerId: user.id, warningsOnly: true, limit: 5 });
+  const { error, isPending, refetch } = clients;
+  const organizations = clients.isSuccess ? clients.data.pages.flatMap((p) => p.items) : [];
+  const clientCount = clients.isSuccess ? clients.data.pages.at(-1)?.totalCount : undefined;
+  const warnings = registry.isSuccess ? registry.data.pages.flatMap((page) => page.items) : [];
+  const warningCount = registry.isSuccess ? registry.data.pages.at(-1)?.totalCount : undefined;
   const firstName = user.displayName.split(' ')[0];
   const now = new Date();
   const today = new Intl.DateTimeFormat(i18n.language, { weekday: 'long', day: 'numeric', month: 'long', timeZone: 'Europe/Oslo' }).format(now);
@@ -109,7 +116,7 @@ export function MyDayPage() {
   const main: Record<MainSection, ReactNode> = {
     hours: canApproveHours && <HoursReviewPanel />,
     alerts: canService && <MyDaySection name="alerts"><UrgentAlertsPanel /></MyDaySection>,
-    tasks: canActivities && <MyDaySection name="tasks"><MyTasksPanel /></MyDaySection>,
+    tasks: canActivities && <MyDaySection name="tasks"><MyTasksPanel onSummary={setTasks} /></MyDaySection>,
     deals: canSales && <StaleDealsPanel />,
     licensing: canLicensing && <LicensingAttentionPanel />,
     billing: canBilling && <BillingPanel />,
@@ -145,6 +152,7 @@ export function MyDayPage() {
             </li>
           ))}
         </ul>
+        {clients.isSuccess && clients.hasNextPage && <AppLink to="/organizations?mine=1">{t('portal.allMine', { count: clientCount })}</AppLink>}
       </Panel>
     ),
   };
@@ -153,7 +161,9 @@ export function MyDayPage() {
     reminders: canContracts && <RemindersPanel />,
     registry: (
       <Panel title={t('myDay.registryWarnings')} icon={<Warning16Regular />}>
-        {warnings.length === 0 ? (
+        {registry.isPending ? <Text role="status">{t('common.loading')}</Text>
+          : registry.isError ? <ErrorState error={registry.error} onRetry={() => void registry.refetch()} />
+          : warnings.length === 0 ? (
           <EmptyState compact icon={<ShieldCheckmark24Regular />} message={t('myDay.registryWarningsEmpty')} />
         ) : (
           <ul className={mergeClasses(shared.list, 'h-stagger')}>
@@ -172,6 +182,8 @@ export function MyDayPage() {
             ))}
           </ul>
         )}
+        {registry.isSuccess && <ListFooter shown={warnings.length} total={warningCount ?? null} hasMore={registry.hasNextPage}
+          loading={registry.isFetchingNextPage} onMore={() => void registry.fetchNextPage()} />}
       </Panel>
     ),
     // "New organization" moved to the New menu of the top bar, where every page has it.
@@ -180,12 +192,17 @@ export function MyDayPage() {
 
   const subtitle = profile === 'lead' ? t('myDay.subtitleLead') : profile === 'finance' ? t('myDay.subtitleFinance') : t('myDay.subtitle');
 
+  const toolbar = (canService || canActivities || layout.options.length > 1) && <div className={styles.toolbar}>
+    <MyDaySectionLinks alerts={canService} tasks={canActivities} />
+    <MyDayLayoutSwitch options={layout.options} value={profile} onChange={layout.choose} failed={layout.failed} />
+  </div>;
+
   return (
     <>
       <PageHeader
         title={t(`myDay.greeting.${partOfDay}`, { name: firstName })}
         documentTitle={t('nav.myDay')}
-        subtitle={subtitle}
+        subtitle={mobile ? undefined : subtitle}
         actions={
           <>
             <span className={styles.date}>
@@ -203,14 +220,13 @@ export function MyDayPage() {
       {canRegisterHours && (
         <TimeEntryDialogHost open={registering} defaultDate={todayIso()} onClose={() => setRegistering(false)} />
       )}
-      <MyDayTiles profile={profile} organizations={organizations.length} warnings={warnings.length} />
-      {(canService || canActivities || layout.options.length > 1) && <div className={styles.toolbar}>
-        <MyDaySectionLinks alerts={canService} tasks={canActivities} />
-        <MyDayLayoutSwitch options={layout.options} value={profile} onChange={layout.choose} failed={layout.failed} />
-      </div>}
+      {mobile && toolbar}
+      {urgentFirst && <div style={{ marginBottom: 12 }}>{main.alerts}</div>}
+      <MyDayTiles summary={tasks} profile={profile} organizations={clientCount} warnings={warningCount} registryFailed={registry.isError || clients.isError} />
+      {!mobile && toolbar}
       <div className={styles.grid}>
         <div className={styles.side}>
-          {mainSections.map((name) => <Fragment key={name}>{main[name]}</Fragment>)}
+          {mainSections.filter(name => !urgentFirst || name !== 'alerts').map((name) => <Fragment key={name}>{main[name]}</Fragment>)}
         </div>
         <div className={styles.aside}>
           {wide && main.tasks}

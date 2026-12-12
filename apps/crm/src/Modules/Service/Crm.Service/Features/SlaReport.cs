@@ -38,9 +38,10 @@ public sealed record SlaOrganizationRow(
     int ResolutionMet,
     decimal ResponseMetPct,
     decimal ResolutionMetPct,
-    int? MedianResponseMinutes,
+    decimal? MedianResponseMinutes,
     IReadOnlyList<SlaTicketRow> Breaches,
-    int BreachCount);
+    int BreachCount,
+    int OpenOverdue = 0);
 
 public sealed record SlaReport(
     DateOnly PeriodStart,
@@ -55,32 +56,38 @@ public sealed record SlaReport(
 /// Measures response and resolution against the SLA of the customer's contract (BR-SRV-05). The clock only runs inside the
 /// agreement's support hours and never on a Norwegian public holiday, so a Friday-evening ticket under 8×5 starts Monday.
 /// </summary>
-internal sealed class SlaReportService(ServiceDbContext db, IContractsApi contracts, ICustomersApi customers)
+internal sealed class SlaReportService(ServiceDbContext db, IContractsApi contracts, ICustomersApi customers, TimeProvider time)
 {
-    /// <summary>At most this many breaching tickets per customer are listed; the rest are counted (BreachCount), not printed.</summary>
+    /// <summary>Page size per customer. BreachCount includes every measured breach across all pages.</summary>
     private const int BreachesShown = 10;
 
     /// <summary>What the report needs of every ticket of the month: the clock and the urgency, nothing to display.</summary>
-    private sealed record TicketTimes(Guid Id, Guid OrganizationId, string? Priority, DateTimeOffset CreatedAt, DateTimeOffset? FirstResponseAt, DateTimeOffset? ResolvedAt);
+    internal sealed record TicketTimes(Guid Id, Guid OrganizationId, string? Priority, DateTimeOffset CreatedAt, DateTimeOffset? FirstResponseAt, DateTimeOffset? ResolvedAt, bool IsOpen);
 
-    public async Task<Result<SlaReport>> GetAsync(int year, int month, Guid? organizationId, CancellationToken ct)
+    public async Task<Result<SlaReport>> GetAsync(int year, int month, Guid? organizationId, int? breachOffset, CancellationToken ct)
     {
         if (year is < 2020 or > 2100 || month is < 1 or > 12)
         {
             return Error.Validation("SRV_PERIOD", "Choose a month between 2020 and 2100.");
         }
 
+        if (breachOffset is < 0 || (breachOffset.HasValue && organizationId is null))
+        {
+            return Error.Validation("SRV_BREACH_PAGE", "Choose a customer and a valid offset.");
+        }
+
+        var now = time.GetUtcNow();
         var periodStart = new DateOnly(year, month, 1);
         var periodEnd = periodStart.AddMonths(1).AddDays(-1);
-        var from = new DateTimeOffset(periodStart.ToDateTime(TimeOnly.MinValue), TimeSpan.Zero);
-        var to = new DateTimeOffset(periodEnd.ToDateTime(TimeOnly.MaxValue), TimeSpan.Zero);
+        var from = BusinessTime.StartOfDay(periodStart);
+        var to = BusinessTime.StartOfDay(periodStart.AddMonths(1));
 
         // Every ticket of the month (DEV-12): the figures are never those of an arbitrary subset. Only the clock is read for all of
         // them; the few breaches listed are fetched with their titles afterwards.
         var tickets = await db.Tickets.AsNoTracking()
-            .Where(t => t.CreatedAtSource >= from && t.CreatedAtSource <= to &&
+            .Where(t => t.CreatedAtSource >= from && t.CreatedAtSource < to &&
                         (organizationId == null || t.OrganizationId == organizationId))
-            .Select(t => new TicketTimes(t.Id, t.OrganizationId, t.Priority, t.CreatedAtSource, t.FirstResponseAt, t.ResolvedAt))
+            .Select(t => new TicketTimes(t.Id, t.OrganizationId, t.Priority, t.CreatedAtSource, t.FirstResponseAt, t.ResolvedAt, t.IsOpen))
             .ToListAsync(ct);
         if (tickets.Count == 0)
         {
@@ -103,7 +110,7 @@ internal sealed class SlaReportService(ServiceDbContext db, IContractsApi contra
                 continue;
             }
 
-            rows.Add(Measure(group.Key, names.GetValueOrDefault(group.Key, "—"), [.. group], sla));
+            rows.Add(Measure(group.Key, names.GetValueOrDefault(group.Key, "—"), [.. group], sla, now, breachOffset ?? 0));
         }
 
         rows = await WithBreachDetailsAsync(rows, ct);
@@ -141,10 +148,12 @@ internal sealed class SlaReportService(ServiceDbContext db, IContractsApi contra
         });
     }
 
-    private static SlaOrganizationRow Measure(Guid organizationId, string name, List<TicketTimes> tickets, SlaTargets sla)
+    internal static SlaOrganizationRow Measure(Guid organizationId, string name, List<TicketTimes> tickets, SlaTargets sla,
+        DateTimeOffset now, int breachOffset = 0)
     {
         var window = WindowOf(sla.Coverage);
         var measured = new List<SlaTicketRow>();
+        var openOverdue = 0;
         foreach (var ticket in tickets)
         {
             var target = sla.For(PriorityOf(ticket.Priority));
@@ -154,6 +163,15 @@ internal sealed class SlaReportService(ServiceDbContext db, IContractsApi contra
             var resolution = ticket.ResolvedAt is { } resolved
                 ? BusinessTime.MinutesBetween(ticket.CreatedAt, resolved, window)
                 : (int?)null;
+
+            // Unfinished work has its own counter. Do not turn missing observations into failed measurements.
+            if (ticket.IsOpen && resolution is null)
+            {
+                var elapsed = BusinessTime.MinutesBetween(ticket.CreatedAt, now, window);
+                if ((response is null && target.ResponseMinutes > 0 && elapsed > target.ResponseMinutes)
+                    || (target.ResolutionMinutes > 0 && elapsed > target.ResolutionMinutes))
+                    openOverdue++;
+            }
 
             measured.Add(new SlaTicketRow(
                 ticket.Id,
@@ -167,7 +185,7 @@ internal sealed class SlaReportService(ServiceDbContext db, IContractsApi contra
                 target.ResolutionMinutes,
                 response is { } r && target.ResponseMinutes > 0 && r > target.ResponseMinutes,
                 resolution is { } s && target.ResolutionMinutes > 0 && s > target.ResolutionMinutes,
-                ticket.ResolvedAt is null,
+                ticket.IsOpen,
                 null));
         }
 
@@ -189,13 +207,15 @@ internal sealed class SlaReportService(ServiceDbContext db, IContractsApi contra
             measured.Count(m => m.ResolutionMinutes is not null && m.ResolutionTarget > 0 && !m.ResolutionBreached),
             Percent(measured.Count(m => m.ResponseMinutes is not null && m.ResponseTarget > 0 && !m.ResponseBreached), responseMeasured),
             Percent(measured.Count(m => m.ResolutionMinutes is not null && m.ResolutionTarget > 0 && !m.ResolutionBreached), resolutionMeasured),
-            responseTimes.Count > 0 ? responseTimes[responseTimes.Count / 2] : null,
+            responseTimes.Count == 0 ? null :
+                ((decimal)responseTimes[(responseTimes.Count - 1) / 2] + responseTimes[responseTimes.Count / 2]) / 2,
             measured.Where(m => m.ResponseBreached || m.ResolutionBreached)
-                .OrderByDescending(m => (m.ResponseMinutes ?? 0) - m.ResponseTarget)
+                .OrderByDescending(m => Math.Max(m.ResponseBreached ? m.ResponseMinutes!.Value - m.ResponseTarget : 0,
+                    m.ResolutionBreached ? m.ResolutionMinutes!.Value - m.ResolutionTarget : 0))
                 .ThenBy(m => m.TicketId)
-                .Take(BreachesShown)
+                .Skip(breachOffset).Take(BreachesShown)
                 .ToList(),
-            measured.Count(m => m.ResponseBreached || m.ResolutionBreached));
+            measured.Count(m => m.ResponseBreached || m.ResolutionBreached), openOverdue);
     }
 
     private static SupportWindow WindowOf(SupportHours coverage) => coverage switch
@@ -209,7 +229,7 @@ internal sealed class SlaReportService(ServiceDbContext db, IContractsApi contra
     internal static int PriorityOf(string? priority) => priority?.Trim().ToLowerInvariant() switch
     {
         "critical" or "kritisk" or "p1" => 1,
-        "high" or "høy" or "hoy" or "p2" => 2,
+        "high" or "høy" or "høg" or "hoy" or "p2" => 2,
         "medium" or "middels" or "p3" => 3,
         _ => 4,
     };

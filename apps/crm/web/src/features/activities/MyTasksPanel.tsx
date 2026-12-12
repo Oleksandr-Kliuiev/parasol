@@ -9,7 +9,7 @@ import { Panel } from '../../shared/components/Panel';
 import { ListFooter } from '../../shared/components/ListFooter';
 import { useNotify } from '../../shared/components/useNotify';
 import { errorMessage } from '../../shared/utils/errors';
-import { formatDateTime, formatReadAt } from '../../shared/utils/format';
+import { formatDateTime, formatReadAt, todayIso } from '../../shared/utils/format';
 import { useActivityActions } from './api';
 import { Permissions, useCurrentUser } from '../../auth/CurrentUserContext';
 import { usePersonalTasks } from './usePersonalTasks';
@@ -32,6 +32,7 @@ const useStyles = makeStyles({
     borderBottom: `1px solid ${tokens.colorNeutralStroke3}`,
     ':last-child': { borderBottom: 'none' },
   },
+  section: { flexBasis: '100%', color: tokens.colorNeutralForeground2, fontWeight: 600 },
   text: { display: 'flex', flexDirection: 'column', minWidth: 0, flex: '1 1 240px' },
   // The task and its customer are two links on top of each other: the task gets a 24 px tall target (WCAG 2.5.8).
   subject: { display: 'inline-flex', alignItems: 'center', minHeight: '24px' },
@@ -44,15 +45,26 @@ const useStyles = makeStyles({
 });
 
 /** Open tasks and meetings assigned to the signed-in user (FR-ACT-01, "My day"). */
-export function MyTasksPanel() {
+export function MyTasksPanel({ onSummary }: SummaryProps = {}) {
   const user = useCurrentUser();
   if (!user.permissions.includes(Permissions.activitiesRead)) return null;
   const permissionsKey = JSON.stringify([...user.permissions].sort());
-  return <PersonalTasks key={`${user.id}:${permissionsKey}`} employeeId={user.id} permissionsKey={permissionsKey}
+  return <PersonalTasks onSummary={onSummary} key={`${user.id}:${permissionsKey}`} employeeId={user.id} permissionsKey={permissionsKey}
     canWrite={user.permissions.includes(Permissions.activitiesWrite)} />;
 }
 
-function PersonalTasks({ employeeId, permissionsKey, canWrite }: { employeeId: string; permissionsKey: string; canWrite: boolean }) {
+export interface TaskSummary { employeeId: string; permissionsKey: string; total: number | null; failed: boolean }
+interface SummaryProps { onSummary?: (summary: TaskSummary) => void }
+const osloDay = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Oslo' });
+function group(item: Activity, today: string) {
+  if (!item.dueAt) return 'portal.undated';
+  if (item.isOverdue) return 'portal.overdue';
+  return osloDay.format(new Date(item.dueAt)) === today ? 'portal.today' : 'portal.later';
+}
+
+function PersonalTasks({ employeeId, permissionsKey, canWrite, onSummary }: SummaryProps & {
+  employeeId: string; permissionsKey: string; canWrite: boolean;
+}) {
   const styles = useStyles();
   const { t } = useTranslation();
   const notify = useNotify();
@@ -61,6 +73,9 @@ function PersonalTasks({ employeeId, permissionsKey, canWrite }: { employeeId: s
   // The ten due first, and the rest on request: the panel says how many open tasks there are (DEV-12).
   const tasks = usePersonalTasks(employeeId, permissionsKey);
   const data = tasks.items;
+  const failed = Boolean(tasks.error); const total = tasks.total;
+  useEffect(() => { onSummary?.({ employeeId, permissionsKey, total, failed }); }, [employeeId, permissionsKey, onSummary, total, failed]);
+  const today = todayIso();
   const active = useRef(false);
   const refreshButton = useRef<HTMLButtonElement>(null);
   useEffect(() => { active.current = true; return () => { active.current = false; }; }, []);
@@ -122,8 +137,10 @@ function PersonalTasks({ employeeId, permissionsKey, canWrite }: { employeeId: s
       {Boolean(tasks.error) && <MessageBar intent="error"><MessageBarBody><Text role="status">{t('myDay.myTasksReadFailed')}</Text></MessageBarBody></MessageBar>}
       {!tasks.checking && !tasks.error && data.length === 0 && <EmptyState compact icon={<TaskListSquareLtr24Regular />} message={t('myDay.myTasksEmpty')} />}
       <ul key={tasks.revision} className={styles.list}>
-        {data.map((activity) => (
+        {data.map((activity, index) => (
           <li key={activity.id} className={styles.row}>
+            {(index === 0 || group(data[index - 1]!, today) !== group(activity, today)) &&
+              <span className={styles.section}>{t(group(activity, today))}</span>}
             <span className={styles.text}>
               <AppLink className={styles.subject} to={activityUrl(activity.organizationId, activity.id)}>
                 <Text weight="semibold">{activity.subject}</Text>

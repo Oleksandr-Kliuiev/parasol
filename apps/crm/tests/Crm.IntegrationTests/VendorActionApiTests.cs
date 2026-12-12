@@ -45,6 +45,9 @@ public class VendorActionApiTests(CrmWebFactory factory)
         var action = await first.ReadJsonAsync();
         action.GetProperty("status").GetString().ShouldBe("Queued");
         var id = action.GetProperty("id").GetGuid();
+        var receiptUrl = $"/api/v1/actions/by-command/{key}";
+        (await (await admin.GetAsync(receiptUrl, Ct)).ReadJsonAsync()).GetProperty("id").GetGuid().ShouldBe(id);
+        (await factory.ClientAs(CrmRoles.Admin, userKey: "other-command-author").GetAsync(receiptUrl, Ct)).StatusCode.ShouldBe(HttpStatusCode.NotFound);
         var repeat = await admin.CommandAsync(token, "thing.set", target, new { value = "on" }, key);
         repeat.StatusCode.ShouldBe(HttpStatusCode.OK);
         (await repeat.ReadJsonAsync()).GetProperty("id").GetGuid().ShouldBe(id);

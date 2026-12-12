@@ -1,11 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Button, DialogActions, DialogBody, DialogContent, DialogSurface, DialogTitle, MessageBar, MessageBarBody, Spinner, Text, makeStyles, tokens } from '@fluentui/react-components';
-import { Dialog } from '../../shared/components/Dialog';
+import { Button, DialogActions, DialogBody, DialogContent, DialogTitle, MessageBar, MessageBarBody, Spinner, Text, makeStyles, tokens } from '@fluentui/react-components';
 import { useTranslation } from 'react-i18next';
 import { ErrorState } from '../../shared/components/ErrorState';
 import { errorMessage } from '../../shared/utils/errors';
 import { formatDateTime } from '../../shared/utils/format';
-import { TimeEntryDialog } from '../time/TimeEntryDialog';
+import { TimeDraftDialog, TimeEntryDialog } from '../time/TimeEntryDialog';
+import { TaskWorkResult } from './TaskWorkResult';
 import { SavedTicketPicker } from './SavedTicketPicker';
 import { useTaskTicket } from './useTaskTicket';
 import type { Activity } from './types';
@@ -18,22 +18,29 @@ const useStyles = makeStyles({
 });
 
 interface Props {
-  activity: Activity; scope: string; onClose: () => void; canWrite: boolean; canLogTime: boolean;
+  activity: Pick<Activity, 'id' | 'organizationId' | 'organizationName' | 'subject'>; scope: string; onClose: () => void; canWrite: boolean; canLogTime: boolean;
   onAssociationSaved: () => void;
+  quick?: boolean;
 }
 
 /** Mount the modal only once its code is ready, so its first keyboard focus is usable. */
 export default function TaskTicketDialog(props: Props) {
-  return <Dialog open onOpenChange={(_, data) => { if (!data.open) props.onClose(); }}>
-    <DialogSurface><TaskTicketContent {...props} /></DialogSurface>
-  </Dialog>;
+  return <TimeDraftDialog open onClose={props.onClose}>
+    {(setDirty) => <TaskTicketContent {...props} onDirtyChange={setDirty} />}
+  </TimeDraftDialog>;
 }
 
-function TaskTicketContent({ activity, scope, onClose, canWrite, canLogTime, onAssociationSaved }: Props) {
+function TaskTicketContent({ activity, scope, onClose, canWrite, canLogTime, quick, onAssociationSaved, onDirtyChange }: Props & {
+  onDirtyChange: (dirty: boolean) => void;
+}) {
   const { t } = useTranslation(); const styles = useStyles();
   const link = useTaskTicket(activity.id, activity.organizationId, scope);
-  const [choosing, setChoosing] = useState(false); const [selected, setSelected] = useState<TicketWorkRef | null>(null);
-  const [timeOpen, setTimeOpen] = useState(false);
+  const [choice, setChoosing] = useState<boolean | undefined>();
+  const choosing = choice ?? (Boolean(quick) && !link.association?.ticketId);
+  const [selected, setSelected] = useState<TicketWorkRef | null>(null);
+  const [timeFor, setTimeFor] = useState<string | null>(null);
+  const timeOpen = timeFor !== null;
+  const [receipt, setReceipt] = useState<{ hours: number; ticket: TicketWorkRef } | null>(null);
   const closeButton = useRef<HTMLButtonElement>(null);
   const returningFromTime = useRef(false);
   useEffect(() => {
@@ -45,14 +52,18 @@ function TaskTicketContent({ activity, scope, onClose, canWrite, canLogTime, onA
   const save = async (ticketId: string | null, trigger: HTMLButtonElement) => {
     if (await link.save(ticketId)) {
       onAssociationSaved();
+      if (quick && canLogTime && ticketId) setTimeFor(ticketId);
       if (document.activeElement === trigger) closeButton.current?.focus();
       setChoosing(false); setSelected(null); link.refresh();
     }
   };
-  const refresh = () => { setChoosing(false); setSelected(null); setTimeOpen(false); link.refresh(); };
-  if (timeOpen && ticket) return <TimeEntryDialog taskContext={{
+  const refresh = () => { setChoosing(false); setSelected(null); setTimeFor(null); link.refresh(); };
+  if (receipt) return <TaskWorkResult activityId={activity.id} scope={scope} receipt={receipt} onClose={onClose}
+    linked={ticket?.id === receipt.ticket.id} checking={link.isFetching} />;
+  if (timeOpen && ticket && ticket.id === timeFor && canLogTime) return <TimeEntryDialog onDirtyChange={onDirtyChange}
+    onSaved={quick ? hours => setReceipt({ hours, ticket }) : undefined} taskContext={{
     activityId: activity.id, organization: { id: activity.organizationId, name: activity.organizationName ?? activity.organizationId }, ticket,
-  }} onClose={() => { returningFromTime.current = true; setTimeOpen(false); link.refresh(); }} />;
+  }} onClose={() => { returningFromTime.current = true; onDirtyChange(false); setTimeFor(null); link.refresh(); }} />;
   return <DialogBody>
     <DialogTitle>{t('taskTicket.title')}</DialogTitle>
     <DialogContent className={styles.content}>
@@ -60,15 +71,16 @@ function TaskTicketContent({ activity, scope, onClose, canWrite, canLogTime, onA
       <Text size={200}>{t('taskTicket.savedHint')}</Text>
       {link.isFetching && <Spinner size="small" label={t('taskTicket.loading')} />}
       {link.error && <ErrorState error={link.error} onRetry={refresh} />}
+      {timeFor && association && ticket?.id !== timeFor && <Text role="alert">{t('taskTicket.conflict')}</Text>}
       {association && <>
         {ticket ? <div className={styles.ticket}>
           <Text weight="semibold">#{ticket.externalId} · {ticket.title}</Text>
-          <Text>{ticket.status}</Text>
+          <Text>{t(`tickets.statuses.${ticket.status}`, { defaultValue: ticket.status })}</Text>
           <Text size={200}>{t('taskTicket.imported', { at: formatDateTime(ticket.importedAt) })}</Text>
         </div> : <Text role="status">{t(association.ticketId ? 'taskTicket.unavailable' : 'taskTicket.none')}</Text>}
-        {canWrite && <div className={styles.actions}>
+        {canWrite && !(quick && choosing && !ticket) && <div className={styles.actions}>
           <Button disabled={link.pending || link.conflict} disabledFocusable={link.pending || link.conflict}
-            onClick={() => { setChoosing(value => !value); setSelected(null); }}>{t(association.ticketId ? 'taskTicket.change' : 'taskTicket.choose')}</Button>
+            onClick={() => { setChoosing(!choosing); setSelected(null); }}>{t(association.ticketId ? 'taskTicket.change' : 'taskTicket.choose')}</Button>
           {association.ticketId && <Button disabled={link.pending || link.conflict} disabledFocusable={link.pending || link.conflict}
             onClick={event => void save(null, event.currentTarget)}>{t('taskTicket.unlink')}</Button>}
         </div>}
@@ -81,9 +93,9 @@ function TaskTicketContent({ activity, scope, onClose, canWrite, canLogTime, onA
       <Button ref={closeButton} onClick={onClose}>{t('common.close')}</Button>
       <Button onClick={refresh} disabled={link.pending || link.isFetching} disabledFocusable={link.pending || link.isFetching}>{t('taskTicket.refresh')}</Button>
       {canWrite && choosing && <Button appearance="primary" disabled={!selected || link.pending || link.conflict || !association}
-        disabledFocusable={link.pending || link.conflict} onClick={event => { if (selected) void save(selected.id, event.currentTarget); }}>{t('taskTicket.link')}</Button>}
+        disabledFocusable={link.pending || link.conflict} onClick={event => { if (selected) void save(selected.id, event.currentTarget); }}>{selected ? t(quick && canLogTime ? 'portal.linkTime' : 'portal.linkNumber', { number: selected.externalId }) : t('taskTicket.link')}</Button>}
       {canLogTime && ticket && !choosing && <Button appearance="primary" disabled={link.pending || link.conflict}
-        disabledFocusable={link.pending || link.conflict} onClick={() => setTimeOpen(true)}>{t('time.register')}</Button>}
+        disabledFocusable={link.pending || link.conflict} onClick={() => setTimeFor(ticket.id)}>{t('time.register')}</Button>}
     </DialogActions>
   </DialogBody>;
 }

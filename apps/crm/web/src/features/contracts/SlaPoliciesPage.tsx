@@ -5,7 +5,6 @@ import {
   DialogActions,
   DialogBody,
   DialogContent,
-  DialogSurface,
   DialogTitle,
   Dropdown,
   Field,
@@ -24,7 +23,7 @@ import {
   tokens,
   useRestoreFocusTarget,
 } from '@fluentui/react-components';
-import { Dialog } from '../../shared/components/Dialog';
+import { DraftDialog } from '../../shared/forms/DraftDialog';
 import { h } from '../../app/hearth';
 import { RecordCell } from '../organizations/RecordCell';
 import { Add20Regular, ShieldTask16Regular, ShieldTask24Regular } from '@fluentui/react-icons';
@@ -136,9 +135,7 @@ export function SlaPoliciesPage() {
           {!isPending && data.length === 0 && <EmptyState icon={<ShieldTask24Regular />} message={t('contracts.sla.empty')} />}
         </ScrollTable>
       )}
-      <Dialog open={editing !== null} onOpenChange={(_, d) => !d.open && setEditing(null)}>
-        <DialogSurface style={{ maxWidth: 680 }}>{shown !== null && <SlaForm existing={shown === 'new' ? null : shown} onClose={() => setEditing(null)} />}</DialogSurface>
-      </Dialog>
+      <DraftDialog open={editing !== null} maxWidth={680} onDismiss={() => setEditing(null)}>{shown !== null && <SlaForm existing={shown === 'new' ? null : shown} onClose={() => setEditing(null)} />}</DraftDialog>
     </>
   );
 }
@@ -282,7 +279,7 @@ function SlaForm({ existing, onClose }: { existing: SlaPolicy | null; onClose: (
           </div>
         </DialogContent>
         <DialogActions>
-          <Button onClick={onClose}>{t('common.cancel')}</Button>
+          <Button data-dismiss-draft="" onClick={onClose}>{t('common.cancel')}</Button>
           <Button appearance="primary" type="submit" disabled={invalid || save.isPending}>
             {t('common.save')}
           </Button>

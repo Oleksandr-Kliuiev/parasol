@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react';
 import {
   Badge,
+  Checkbox,
   Button,
   Dropdown,
   Option,
@@ -82,6 +83,11 @@ export function MarginsPage() {
   const [period, setPeriod] = useState(months[1] ?? months[0]!);
   const [window, setWindow] = useState<MarginWindow>('1');
   const { data, error, isPending, refetch } = useMargins(period, Number(window));
+  const [onlyMissing, setOnlyMissing] = useState(false);
+  const incomplete = (data?.withoutLicenseCost ?? 0) > 0;
+  const rows = data?.rows ?? [];
+  const complete = rows.filter(row => !row.costIncomplete);
+  const shown = onlyMissing && incomplete ? rows.filter(row => row.costIncomplete) : rows;
   const datasets = useMartDatasets(canMart);
   const periodName = (value: string) => monthName(Number(value.slice(0, 4)), Number(value.slice(5, 7)), i18n.language);
 
@@ -135,9 +141,9 @@ export function MarginsPage() {
                 label={t('margins.tiles.margin')}
                 value={formatMoney(data.margin ?? 0)}
                 // Nothing billed yet: the figure is costs alone, said in the note, not a loss in red.
-                note={(data.revenue ?? 0) > 0 ? t('margins.tiles.marginNote', { pct: formatNumber(data.marginPct ?? 0, 1) })
+                note={incomplete ? t('portal.provisional', { count: data.withoutLicenseCost }) : (data.revenue ?? 0) > 0 ? t('margins.tiles.marginNote', { pct: formatNumber(data.marginPct ?? 0, 1) })
                   : (data.cost ?? 0) > 0 ? t('margins.notBilledYet', { month: periodName(period) }) : undefined}
-                status={(data.revenue ?? 0) === 0 ? undefined : (data.margin ?? 0) < 0 ? 'bad' : (data.margin ?? 0) > 0 ? 'good' : undefined}
+                status={incomplete || (data.revenue ?? 0) === 0 ? undefined : (data.margin ?? 0) < 0 ? 'bad' : (data.margin ?? 0) > 0 ? 'good' : undefined}
               />
               <StatTile
                 icon={<Warning16Regular />}
@@ -149,6 +155,12 @@ export function MarginsPage() {
               />
             </StatGrid>
 
+            {incomplete && <div>
+              <Text block>{t('portal.coveredMargin', { included: complete.length, total: rows.length })} · <strong>
+                {complete.length ? formatMoney(complete.reduce((sum, row) => sum + (row.margin ?? 0), 0)) : '—'}
+              </strong></Text>
+              <Checkbox label={t('portal.incompleteOnly')} checked={onlyMissing} onChange={(_, d) => setOnlyMissing(d.checked === true)} />
+            </div>}
             {data.rows.length === 0 ? (
               <div className={catalog.tableWrap}>
                 <EmptyState icon={<DataBarVertical24Regular />} message={t('margins.empty')} />
@@ -167,7 +179,7 @@ export function MarginsPage() {
                     </TableRow>
                   </TableHeader>
                   <TableBody>
-                    {data.rows.map((row) => (
+                    {shown.map((row) => (
                       <TableRow key={row.organizationId}>
                         <TableCell>
                           <AppLink to={`/organizations/${row.organizationId}?tab=invoices`} className={styles.customer}>{row.organizationName}</AppLink>

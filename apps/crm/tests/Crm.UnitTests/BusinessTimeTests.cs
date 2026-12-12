@@ -37,7 +37,8 @@ public class BusinessTimeTests
     private static readonly SupportWindow Office = SupportWindow.Between(8, 16);
 
     private static DateTimeOffset At(int year, int month, int day, int hour, int minute = 0) =>
-        new(new DateTime(year, month, day, hour, minute, 0), TimeSpan.Zero);
+        new(new DateTime(year, month, day, hour, minute, 0),
+            TimeZoneInfo.FindSystemTimeZoneById("Europe/Oslo").GetUtcOffset(new DateTime(year, month, day, hour, minute, 0)));
 
     [Fact]
     public void Inside_the_window_the_clock_runs_as_usual()

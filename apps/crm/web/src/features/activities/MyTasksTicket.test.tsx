@@ -10,7 +10,7 @@ const task = syntheticActivity();
 const permissions = ['activities.read', 'activities.write', 'service.read', 'time.own'];
 const list = () => json({ items: [task], nextCursor: null, totalCount: 1 });
 const render = (allowed = permissions) => renderRoutes([page(<MyTasksPanel />)], '/my-day', testUser(allowed));
-const trigger = () => screen.getByRole('button', { name: `Service ticket for ${task.subject}` });
+const trigger = () => screen.getByRole('button', { name: `Ticket & hours · ${task.subject}` });
 afterEach(() => vi.unstubAllGlobals());
 
 it('opens the saved ticket and an empty own-time form directly from My Day without eager reads or navigation', async () => {
@@ -35,7 +35,7 @@ it('opens the saved ticket and an empty own-time form directly from My Day witho
 it('does not expose a ticket action or request ticket data without Service read permission', async () => {
   const fetch = vi.fn(async () => list()); vi.stubGlobal('fetch', fetch); render(['activities.read', 'activities.write', 'time.own']);
   await screen.findByText(task.subject);
-  expect(screen.queryByRole('button', { name: `Service ticket for ${task.subject}` })).not.toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: /^(Ticket & hours|Service ticket for)/ })).not.toBeInTheDocument();
   expect(fetch).toHaveBeenCalledTimes(1);
 });
 
@@ -45,7 +45,8 @@ it('lets a Service reader inspect the saved ticket without link changes or time 
     return url.includes('/ticket?') ? json(association(ticket)) : list();
   });
   vi.stubGlobal('fetch', fetch); render(['activities.read', 'service.read']);
-  await screen.findByText(task.subject); await userEvent.click(trigger());
+  await screen.findByText(task.subject);
+  await userEvent.click(screen.getByRole('button', { name: `Service ticket for ${task.subject}` }));
   expect(await screen.findByText(`#${ticket.externalId} · ${ticket.title}`)).toBeVisible();
   expect(screen.queryByRole('button', { name: 'Register hours' })).not.toBeInTheDocument();
   expect(screen.queryByRole('button', { name: 'Change saved ticket' })).not.toBeInTheDocument();
