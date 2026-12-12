@@ -1,5 +1,5 @@
 import { useListReturn, useListState } from '../../shared/utils/useListReturn';
-import { useInfiniteQuery } from '@tanstack/react-query';
+import { keepPreviousData, useInfiniteQuery } from '@tanstack/react-query';
 import { useEffect, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router';
 import {
@@ -376,6 +376,10 @@ function MoreCards({ filters, cursor, shown, total, card, held }: {
   const [pages, setPages] = useListState('column-' + JSON.stringify(filters), 0);
   const extra = useInfiniteQuery({
     queryKey: ['sales', 'pipeline-extra', filters, cursor],
+    // Keep the loaded cards with the board that owns their cursor until the new search answers.
+    placeholderData: held ? keepPreviousData : undefined,
+    // Enabling the continuation after the first explicit load must not request that page twice.
+    staleTime: 30_000,
     initialPageParam: cursor, enabled: !held && pages > 0 && Boolean(cursor),
     queryFn: ({ pageParam }) => fetchOpportunityPage(filters, pageParam!),
     getNextPageParam: page => page.nextCursor ?? undefined,
@@ -385,6 +389,7 @@ function MoreCards({ filters, cursor, shown, total, card, held }: {
     if (!held && loaded < pages && extra.hasNextPage && !extra.isFetching && !extra.error) void extra.fetchNextPage();
   }, [pages, loaded, extra, held]);
   const more = async () => {
+    if (held) return;
     const result = loaded ? await extra.fetchNextPage() : await extra.refetch();
     if (result.error) notify(t('errors.generic'), 'error', errorMessage(result.error, t));
     else setPages(result.data?.pages.length ?? 0);
@@ -393,7 +398,7 @@ function MoreCards({ filters, cursor, shown, total, card, held }: {
   return (
     <>
       {rows.map(card)}
-      {total > shown && <ListFooter shown={shown + rows.length} total={total} hasMore={loaded ? extra.hasNextPage : Boolean(cursor)}
+      {total > shown && <ListFooter shown={shown + rows.length} total={total} hasMore={Boolean(loaded ? extra.data?.pages.at(-1)?.nextCursor : cursor)}
         loading={extra.isFetching || held} stale={held} onMore={() => void more()} />}
     </>
   );

@@ -47,6 +47,7 @@ it.each([false, true])('alert → saved ticket → hours → explicit completion
     if (path.endsWith('/time/entries')) return json({ items: [], summary: { hours: saved ? 0.75 : 0, billableHours: 0, newHours: 0 },
       nextCursor: null, totalCount: 0 });
     if (path.endsWith('/actions/kinds')) return json([]);
+    if (path === '/api/v1/actions' && (init.method ?? 'GET') === 'GET') return json({ items: [], nextCursor: null, totalCount: 0 });
     if (path.endsWith('/complete')) { done = true; return json({ ...activity, status: 'Done' }); }
     const result = auxiliary(url);
     if (result) return result;

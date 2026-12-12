@@ -99,6 +99,8 @@ test('preferences retry separately and retain edits when staying on the page', a
   const route = '**/api/v1/notifications/preferences';
   await page.route(route, req => req.fulfill({ status: 503, json: { status: 503 } }));
   await page.goto('/notifications');
+  await page.getByRole('link', { name: 'E-mail settings' }).click();
+  await expect(page).toHaveURL(/\/account#notifications$/);
   const panel = page.getByRole('region', { name: 'E-mail and reminders' });
   const retry = panel.getByRole('button', { name: 'Try again' });
   await expect(retry).toBeVisible();
