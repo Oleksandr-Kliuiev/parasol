@@ -96,9 +96,13 @@ jobs:
       - run: npm audit --audit-level=high
 
   crm-e2e:
-    name: CRM browser workflows
+    name: CRM browser workflows (${{ matrix.shard }}/3)
     runs-on: ubuntu-24.04
-    # Three engines with one retry ran 28 minutes in October 2026; the job was cancelled at 30 just after the last test.
+    # Every shard gets its own SQL Server and mock APIs. Keep the suites serial within each runner.
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3]
     timeout-minutes: 45
     needs: [crm-backend, crm-frontend]
     services:
@@ -125,7 +129,7 @@ jobs:
           cache-dependency-path: apps/crm/web/package-lock.json
       - run: npm ci --prefix apps/crm/web
       # The browsers' system packages (~115 MB) no longer depend on the runner's Ubuntu mirror. On 22.10.2026 it sent them at
-      # 45 kB/s three times, and the job lost up to 40 of its 45 minutes. They are kept between runs (apt checks each one
+      # 45 kB/s three times, and the job lost up to 40 minutes. They are kept between runs (apt checks each one
       # against the signed archive index), and what is missing comes from the runner's mirror, or from archive.ubuntu.com once
       # that has taken 4 minutes (apps/crm/tools/testing/browser-packages.sh). The key follows the runner image and the
       # Playwright version, which decide the package list; an older key still gives most packages.
@@ -145,7 +149,7 @@ jobs:
         timeout-minutes: 15
         run: bash apps/crm/tools/testing/browser-packages.sh "$RUNNER_TEMP/browser-packages"
       - name: Keep the browsers' system packages for the next run
-        if: steps.browser-packages-cache.outputs.cache-hit != 'true'
+        if: matrix.shard == 1 && steps.browser-packages-cache.outputs.cache-hit != 'true'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ runner.temp }}/browser-packages
@@ -155,12 +159,12 @@ jobs:
         run: npx playwright install chromium firefox webkit
         working-directory: apps/crm/web
       - run: dotnet dev-certs https
-      - run: npm run test:crm:e2e
+      - run: npm --prefix apps/crm/web run e2e -- --shard=${{ matrix.shard }}/3
       - name: Keep the traces and screenshots of failed or flaky browser runs (synthetic data only)
         if: ${{ failure() }}
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
-          name: crm-e2e-test-results
+          name: crm-e2e-test-results-${{ matrix.shard }}
           path: apps/crm/web/test-results
           retention-days: 7
           if-no-files-found: ignore
