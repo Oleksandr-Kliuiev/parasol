@@ -13,7 +13,7 @@
     <PackageVersion Include="Microsoft.Extensions.Http.Resilience" Version="10.10.0" />
     <PackageVersion Include="Microsoft.Extensions.ServiceDiscovery" Version="10.10.0" />
     <!-- Identity -->
-    <PackageVersion Include="Microsoft.Identity.Web" Version="4.14.2" />
+    <PackageVersion Include="Microsoft.Identity.Web" Version="4.16.1" />
     <PackageVersion Include="Azure.Identity" Version="1.21.0" />
     <!-- Jobs, validation -->
     <PackageVersion Include="Hangfire.AspNetCore" Version="1.8.25" />
@@ -28,14 +28,16 @@
     <PackageVersion Include="OpenTelemetry.Instrumentation.Http" Version="1.18.0" />
     <PackageVersion Include="OpenTelemetry.Instrumentation.Runtime" Version="1.18.0" />
     <!-- Aspire -->
-    <PackageVersion Include="Aspire.Hosting.SqlServer" Version="13.5.3" />
+    <PackageVersion Include="Aspire.Hosting.SqlServer" Version="13.6.5" />
     <!-- Transitive pins -->
+    <PackageVersion Include="Microsoft.AspNetCore.WebUtilities" Version="2.3.14" />
+    <PackageVersion Include="Microsoft.Bcl.Cryptography" Version="10.0.16" />
     <PackageVersion Include="Newtonsoft.Json" Version="13.0.4" />
     <!-- Aspire's StreamJsonRpc brings MessagePack 2.5.302 (GHSA-qhrr-8q5h-9q3h, nested arrays past buffer limits). -->
-    <PackageVersion Include="MessagePack" Version="2.5.303" />
-    <!-- Existing transitive crypto libraries: October 2026 security fixes. -->
-    <PackageVersion Include="System.Security.Cryptography.Pkcs" Version="10.0.13" />
-    <PackageVersion Include="System.Security.Cryptography.Xml" Version="10.0.13" />
+    <PackageVersion Include="MessagePack" Version="2.5.307" />
+    <!-- Keep the transitive cryptography libraries aligned with the runtime. -->
+    <PackageVersion Include="System.Security.Cryptography.Pkcs" Version="10.0.16" />
+    <PackageVersion Include="System.Security.Cryptography.Xml" Version="10.0.16" />
     <!-- Tests -->
     <PackageVersion Include="xunit.v3" Version="4.0.1" />
     <!-- Coverage for Microsoft Testing Platform; 18.11.x matches MTP 2.4 (docs: microsoft-testing-platform-code-coverage) -->
