@@ -69,6 +69,8 @@ import { useReveal } from '../../app/motion';
 import { ProfileHeader } from './ProfileHeader';
 import { AppLink } from '../../shared/components/AppLink';
 import { CustomerHighlights } from './CustomerHighlights';
+import { FavoriteButton } from './CustomerShortcuts';
+import { CustomerBrief } from './CustomerBrief';
 import { useOrganizationContacts } from '../contacts/api';
 
 const useStyles = makeStyles({
@@ -397,7 +399,9 @@ function Overview({ organization: o, etag }: { organization: Organization; etag:
 
   return (
     <>
+    <FavoriteButton key={o.id} id={o.id} />
     <CustomerHighlights organizationId={o.id} />
+    <CustomerBrief id={o.id} />
     <div className={styles.stack}>
       <div ref={records} className={styles.records}>
       <RecordSection title={t('organizations.sections.contactInfo')} icon={<ContactCard16Regular />}>

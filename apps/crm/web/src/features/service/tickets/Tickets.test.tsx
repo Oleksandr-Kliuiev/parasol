@@ -417,6 +417,7 @@ it('keeps the query, mine filter, open ticket and focus when returning from the 
   await userEvent.click(back.getByRole('button', { name: 'Close' }));
   // The drawer releases the background after the history transition. Check both the route and the accessible row.
   await waitFor(() => expect(new URLSearchParams(router.state.location.search).has('ticket')).toBe(false));
+  await waitFor(() => expect(document.getElementById('ticket-t1')?.closest('[aria-hidden="true"]')).toBeNull());
   const row = await screen.findByRole('button', { name: '#4711 Printer is down' });
   await waitFor(() => expect(row).toHaveFocus());
   expect(screen.getByRole('searchbox')).toHaveValue('Printer');

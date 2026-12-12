@@ -138,6 +138,13 @@ public class AnalyticsApiTests(CrmWebFactory factory)
         row.GetProperty("licenseCost").GetDecimal().ShouldBe(0m);
         row.GetProperty("margin").GetDecimal().ShouldBe(10_000m);
         report.GetProperty("hourlyCost").GetDecimal().ShouldBeGreaterThan(0m);
+        var scopedUrl = $"{Reports}/margins?year={period.Year}&month={period.Month}&organizationId=";
+        var scoped = await finance.GetFromJsonAsync<JsonElement>(scopedUrl + organizationId);
+        scoped.GetProperty("rows").GetArrayLength().ShouldBe(1);
+        scoped.GetProperty("revenue").GetDecimal().ShouldBe(10_000m);
+        var none = await finance.GetFromJsonAsync<JsonElement>(scopedUrl + Guid.NewGuid());
+        none.GetProperty("rows").GetArrayLength().ShouldBe(0);
+        none.GetProperty("revenue").GetDecimal().ShouldBe(0m);
 
         // FR-RPT-03: the same numbers as a table Power BI can read.
         var datasets = await finance.GetFromJsonAsync<JsonElement>($"{Reports}/mart");
@@ -153,6 +160,7 @@ public class AnalyticsApiTests(CrmWebFactory factory)
 
         // Cost is finance data: sales sees neither the margins nor the mart.
         var sales = factory.ClientAs(CrmRoles.Sales, userKey: "margin-sales");
+        (await sales.GetAsync(scopedUrl + organizationId)).StatusCode.ShouldBe(HttpStatusCode.Forbidden);
         (await sales.GetAsync($"{Reports}/margins?year={period.Year}&month={period.Month}")).StatusCode.ShouldBe(HttpStatusCode.Forbidden);
         (await sales.GetAsync($"{Reports}/mart/organizations")).StatusCode.ShouldBe(HttpStatusCode.Forbidden);
     }

@@ -43,6 +43,7 @@ import { formatDate, formatMoney, formatNumber } from '../../shared/utils/format
 import { useCatalogStyles } from '../catalog/styles';
 import { monthName } from '../time/monthName';
 import { useMargins, useMartDatasets } from './api';
+import { ShadowCheck } from './ShadowCheck';
 import { ScrollTable } from '../../shared/components/ScrollTable';
 
 const useStyles = makeStyles({
@@ -78,6 +79,7 @@ export function MarginsPage() {
   const { t, i18n } = useTranslation();
   const notify = useNotify();
   const canMart = useCan(Permissions.reportsMart);
+  const canReadRevenue = useCan(Permissions.financeRead);
   const months = useMemo(() => lastMonths(12), []);
   // The month that has ended: the running month is billed only after it ends, and its margin would show costs alone.
   const [period, setPeriod] = useState(months[1] ?? months[0]!);
@@ -130,7 +132,7 @@ export function MarginsPage() {
                 icon={<Money16Regular />}
                 tone="iris"
                 label={t('margins.tiles.revenue')}
-                value={formatMoney(data.revenue ?? 0)}
+                value={data.revenue == null ? '—' : formatMoney(data.revenue)}
                 note={t('margins.periodRange', { from: formatDate(data.periodStart), to: formatDate(data.periodEnd) })}
               />
               <StatTile className={stat.money} icon={<Receipt16Regular />} tone="saffron" label={t('margins.tiles.cost')} value={formatMoney(data.cost ?? 0)}
@@ -154,6 +156,7 @@ export function MarginsPage() {
                 status={data.withoutLicenseCost > 0 ? 'bad' : undefined}
               />
             </StatGrid>
+            {canReadRevenue && window === '1' && data.revenue != null && <ShadowCheck key={period} report={data} />}
 
             {incomplete && <div>
               <Text block>{t('portal.coveredMargin', { included: complete.length, total: rows.length })} · <strong>
@@ -191,7 +194,7 @@ export function MarginsPage() {
                             </div>
                           )}
                         </TableCell>
-                        <TableCell className={catalog.number}>{formatMoney(row.revenue ?? 0)}</TableCell>
+                        <TableCell className={catalog.number}>{row.revenue == null ? '—' : formatMoney(row.revenue)}</TableCell>
                         <TableCell className={catalog.number}>{formatMoney(row.licenseCost ?? 0)}</TableCell>
                         <TableCell className={catalog.number}>
                           {formatMoney(row.hourCost ?? 0)}

@@ -1,5 +1,7 @@
 # Parasol context map
 
+- Workday review, customer overview, weekly management report, PowerOffice pilot, optional OpenAI or Anthropic draft assistant and host checks are covered by [the rollout guide](ux/WORKDAY-OPERATIONS.md).
+
 - Follow-up on the 24 portal findings, verification and staff pilot script for 12 December 2026 are in `docs/ux/PORTAL-FULL-UX-FIXES-2026-12-12.md`. The original findings are in `docs/ux/PORTAL-FULL-UX-2026-12-12.md`.
 - Portal fixes and acceptance scenarios for 12 December 2026 are in `docs/ux/PORTAL-IMPLEMENTATION-2026-12-12.md`. Optional employee time entry through PowerOffice Go MCP is covered in `docs/migration/POWEROFFICE-MCP-TIME.md` and implemented in `apps/crm/src/Integrations/Crm.Integrations.PowerOffice/Time`.
 - One application: the CRM in `apps/crm` (.NET modular monolith, React/Fluent UI, SQL Server, Hangfire). Integrations live in `apps/crm/src/Integrations`; the separate integration service retired in M38 does not come back (`AGENTS.md`).

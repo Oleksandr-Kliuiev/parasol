@@ -10,6 +10,7 @@ import { useCommentReceipt } from './useCommentReceipt';
 import { ActionStatusBadge } from '../../actions/ActionStatusBadge';
 import { useTicketComments } from './api';
 import { ticketRequest, type TicketActionAsk } from './ticketActions';
+import { TicketHelp } from '../../assistant/TicketHelp';
 
 const MAX_TEXT = 8000;
 
@@ -100,6 +101,10 @@ export function TicketConversation({ ticket, canWrite, onAsk, drafts, update, ch
         : t('tickets.conversation.notRead')}</Text>
       {comments.isPending && <Spinner size="small" label={t('common.loading')} />}
       {comments.isError && <ErrorState error={comments.error} onRetry={() => void comments.refetch()} />}
+      {comments.isSuccess && <TicketHelp key={ticket.id} ticket={ticket} comments={shown} canWrite={canWrite}
+        onReply={canWrite && !drafts.reply && !reply.pending ? draft => {
+          setMode('reply'); update('reply', draft); requestAnimationFrame(() => jump(composer.current));
+        } : undefined} />}
       {comments.hasNextPage && <Button className={styles.earlier} size="small" disabled={comments.isFetchingNextPage} onClick={() => {
         const element = messages.current?.firstElementChild;
         if (element) anchor.current = { element, top: element.getBoundingClientRect().top };

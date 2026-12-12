@@ -30,6 +30,7 @@ import {
 } from '@fluentui/react-icons';
 import { h } from '../../app/hearth';
 import { KpiRow, KpiTile } from '../../shared/components/KpiTile';
+import { ManagementReview } from './ManagementReview';
 import { useFlushStyles } from '../billing/flushStyles';
 import { useTranslation } from 'react-i18next';
 import { Permissions, useCan } from '../../auth/CurrentUserContext';
@@ -206,6 +207,7 @@ export function DashboardPage() {
           </>
         )}
       </KpiRow>
+      <ManagementReview data={data} />
 
       <div className={styles.stack}>
         {canSeeMoney && (

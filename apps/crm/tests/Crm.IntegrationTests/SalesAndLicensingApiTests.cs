@@ -346,6 +346,8 @@ public class SalesAndLicensingApiTests(CrmWebFactory factory)
         var reconciled = report.GetProperty("rows").EnumerateArray()
             .Single(r => r.TryGetProperty("organizationId", out var id) && id.ValueKind == JsonValueKind.String && id.GetGuid() == organizationId);
         reconciled.GetProperty("microsoftCost").GetDecimal().ShouldBe(4512.50m);
+        reconciled.GetProperty("microsoftQuantity").GetDecimal().ShouldBe(25m);
+        reconciled.GetProperty("billedQuantity").GetDecimal().ShouldBe(0m);
         // Nothing was billed to the customer for the period, which is exactly what the report is meant to surface.
         reconciled.GetProperty("billedRevenue").GetDecimal().ShouldBe(0m);
         reconciled.GetProperty("notBilled").GetBoolean().ShouldBeTrue();

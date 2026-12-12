@@ -46,7 +46,8 @@ internal sealed class MarginService(
     ICustomersApi customers,
     IOptions<ReportsOptions> options)
 {
-    public async Task<Result<MarginReport>> GetAsync(int year, int month, int months, CancellationToken ct, bool approvedOnly = false)
+    public async Task<Result<MarginReport>> GetAsync(int year, int month, int months, CancellationToken ct, bool approvedOnly = false,
+        Guid? customer = null)
     {
         if (year is < 2020 or > 2100 || month is < 1 or > 12 || months is < 1 or > 12)
         {
@@ -61,7 +62,8 @@ internal sealed class MarginService(
         var hours = (await timeTracking.GetHoursByOrganizationAsync(periodStart, periodEnd, ct)).ToDictionary(h => h.OrganizationId);
         var hourlyCost = Math.Max(0m, options.Value.InternalHourlyCost);
 
-        var organizationIds = revenue.Keys.Concat(hours.Keys).Concat(licenseCosts.Keys).Distinct().ToList();
+        var organizationIds = revenue.Keys.Concat(hours.Keys).Concat(licenseCosts.Keys)
+            .Where(id => customer is null || id == customer).Distinct().ToList();
         var names = await customers.GetOrganizationNamesAsync(organizationIds, ct);
 
         var rows = new List<CustomerMarginRow>(organizationIds.Count);

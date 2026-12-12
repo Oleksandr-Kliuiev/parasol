@@ -23,6 +23,8 @@ import { PowerOfficeDialog } from './PowerOfficeTime';
 import { TimeEntryDialogHost } from './TimeEntryDialog';
 import { TimesheetWeekPicker } from './TimesheetWeekPicker';
 import { TimesheetDay } from './TimesheetDay';
+import { WorkTimer } from './WorkTimer';
+import { WeekReview } from './WeekReview';
 import { useTimeRecordings, type RecordingCheck } from './timeRecordings';
 import type { TimeEntry } from './types';
 
@@ -129,6 +131,7 @@ export function TimesheetPage() {
           </Button>
         }
       />
+      <WorkTimer />
       <Toolbar className={styles.toolbar}>
         <Button icon={<ChevronLeft20Regular />} aria-label={t('time.previousWeek')} disabled={monday === '0001-01-01'}
           onClick={() => switchWeek(addDays(monday, -7))} />
@@ -153,6 +156,8 @@ export function TimesheetPage() {
             <StatTile icon={<MoneyOff20Regular />} label={t('time.nonBillable')}
               value={hoursText(data ? data.summary.hours - data.summary.billableHours : undefined)} />
           </StatGrid>
+          {data && <WeekReview key={user.id + monday} items={data.items} days={days} today={today}
+            recordings={recordings} showDay={showDay} locate={id => setTarget('entry-' + id)} />}
           {[recordings.atera, recordings.go].map(provider => provider.failed && (
             <MessageBar key={provider.system} intent="warning" layout="multiline">
               <MessageBarBody>{t('time.recordingUnavailable', { system: systemName(t, provider.system) })}</MessageBarBody>

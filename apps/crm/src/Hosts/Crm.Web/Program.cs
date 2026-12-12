@@ -128,6 +128,7 @@ builder.Services.AddSingleton<Microsoft.AspNetCore.Authorization.IAuthorizationM
 builder.AddDataProtection();
 builder.Services.AddSingleton<Crm.Integrations.Core.Readiness.IConnectionCatalog, Crm.Web.ConnectionCatalog>();
 Crm.Integrations.Core.Readiness.ConnectionStatusEndpoints.AddConnectionStatus(builder.Services);
+builder.Services.AddAssistantWeb();
 
 var hangfireEnabled = builder.Configuration.GetValue("Hangfire:DashboardEnabled", true);
 if (hangfireEnabled)
@@ -325,6 +326,7 @@ app.MapBrregEndpoints();
 app.MapSearchEndpoints();
 Crm.Web.CustomerFacts.CustomerFactsEndpoints.MapCustomerFactsEndpoints(app);
 app.MapIntegrationRunEndpoints();
+app.MapAssistant();
 app.MapIntegrationMappingEndpoints();
 app.MapVendorActionEndpoints();
 app.MapCustomerServiceEndpoints();

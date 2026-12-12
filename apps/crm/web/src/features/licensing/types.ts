@@ -80,6 +80,8 @@ export interface ReconciliationRow {
   microsoftLines: number;
   notBilled: boolean;
   offersWithoutRevenue: string[];
+  microsoftQuantity?: number | null;
+  billedQuantity?: number | null;
 }
 
 /** What Microsoft charged against what the customers were charged, for one month (FR-LIC-04). */

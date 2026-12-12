@@ -3,10 +3,10 @@ import { Badge, Button, MessageBar, MessageBarBody, MessageBarTitle, Spinner, Te
 import {
   ArrowSync16Regular, BuildingGovernment16Regular, KeyMultiple16Regular, PeopleTeam16Regular, Receipt16Regular, Settings16Regular, Wrench16Regular,
 } from '@fluentui/react-icons';
-import { useQuery } from '@tanstack/react-query';
+import { useConnectionStatus } from './useConnectionStatus';
 import { useTranslation } from 'react-i18next';
 import type { TFunction } from 'i18next';
-import { api, ApiError } from '../../api/client';
+import { ApiError } from '../../api/client';
 import { Permissions, useCurrentUser } from '../../auth/CurrentUserContext';
 import { AppLink } from '../../shared/components/AppLink';
 import { h } from '../../app/hearth';
@@ -18,7 +18,7 @@ import { RecordRow, RowMeta } from '../billing/RecordRow';
 import { ForbiddenPage } from '../errors/ForbiddenPage';
 import { ActionLogPanel } from '../actions/ActionLog';
 import {
-  failedSinceRead, parseConnectionStatus, refusingNow, type ConnectionGap, type ConnectionIntegration, type ConnectionJob, type ConnectionStatusView,
+  failedSinceRead, refusingNow, type ConnectionGap, type ConnectionIntegration, type ConnectionJob, type ConnectionStatusView,
   type ConnectionWebhook,
 } from './connectionStatusContract';
 import { formatSpan, jobName, systemName } from './labels';
@@ -57,11 +57,7 @@ export function ConnectionReadinessPage() {
 function ConnectionStatus({ employeeId, permissionsKey }: { employeeId: string; permissionsKey: string }) {
   const { t } = useTranslation(); const styles = useStyles(); const refreshing = useRef(false);
   const [pending, setPending] = useState(false);
-  const query = useQuery({
-    queryKey: ['integrations', 'connections', employeeId, permissionsKey],
-    queryFn: async ({ signal }) => parseConnectionStatus((await api.get<unknown>('/api/v1/integrations/connections', signal)).data),
-    retry: false, staleTime: 0, gcTime: 0, refetchOnWindowFocus: false, refetchOnReconnect: false,
-  });
+  const query = useConnectionStatus(employeeId, permissionsKey);
   const { refetch } = query;
   const refresh = useCallback(() => {
     if (refreshing.current) return; refreshing.current = true; setPending(true);

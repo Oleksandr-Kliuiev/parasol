@@ -28,6 +28,34 @@ public sealed class AlertTaskApiTests(CrmWebFactory factory)
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
     [Fact]
+    public async Task The_urgent_rule_rechecks_the_source_and_assigns_once_only_to_the_requesting_employee()
+    {
+        var (organizationId, marker) = await CustomerAsync();
+        var (client, id) = await EmployeeAsync(CrmRoles.Technician);
+        async Task<HttpResponseMessage> ApplyAsync(Alert alert, Guid assigneeId)
+        {
+            using var response = await client.GetAsync($"{Tasks}/preview?alertId={alert.Id}", Ct);
+            var preview = await response.ReadJsonAsync();
+            return await client.PostAsJsonAsync(Tasks, new
+            {
+                alertId = alert.Id, assigneeId, subject = preview.GetProperty("subject").GetString(),
+                expectedFingerprint = preview.GetProperty("fingerprint").GetString(), requireUrgent = true,
+            }, Ct);
+        }
+
+        var warning = await AlertAsync(organizationId, marker, "rule1", AlertSeverity.Warning);
+        var critical = await AlertAsync(organizationId, marker, "rule2");
+        using var ignored = await ApplyAsync(warning, id);
+        ignored.StatusCode.ShouldBe(HttpStatusCode.Conflict);
+        using var other = await ApplyAsync(critical, Guid.NewGuid());
+        other.StatusCode.ShouldBe(HttpStatusCode.Forbidden);
+        using var first = await ApplyAsync(critical, id);
+        (await first.ReadJsonAsync()).GetProperty("status").GetString().ShouldBe("CREATED");
+        using var repeat = await ApplyAsync(critical, id);
+        (await repeat.ReadJsonAsync()).GetProperty("status").GetString().ShouldBe("EXISTING");
+    }
+
+    [Fact]
     public async Task An_open_alert_becomes_one_task_and_a_repeat_or_a_colleague_gets_that_task()
     {
         var (organizationId, marker) = await CustomerAsync();

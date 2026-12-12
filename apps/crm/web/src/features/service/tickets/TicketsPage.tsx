@@ -12,6 +12,7 @@ import { PageHeader } from '../../../shared/components/PageHeader';
 import { Panel } from '../../../shared/components/Panel';
 import { FilterChips, FilterField, Toolbar } from '../../../shared/components/Toolbar';
 import { formatDateTime, formatRelative } from '../../../shared/utils/format';
+import { restoreDraftFocus } from '../../../shared/forms/restoreDraftFocus';
 import { useDebouncedValue } from '../../../shared/utils/useDebouncedValue';
 import { useActionFacts } from '../../actions/api';
 import { ActionStatusBadge } from '../../actions/ActionStatusBadge';
@@ -83,10 +84,13 @@ function Tickets() {
   const continuationError = queue.isFetchNextPageError && queue.items.length > 0;
   // Browser Back from a customer remounts this list with the drawer already open.
   const lastTicket = useRef(peekId);
+  const searchField = useRef<HTMLInputElement>(null);
   useEffect(() => {
     if (peekId) lastTicket.current = peekId;
     else if (lastTicket.current && !queue.isPending) {
-      document.getElementById('ticket-' + lastTicket.current)?.focus();
+      // The drawer releases its modal scope after navigation. A direct link can also
+      // refer to a ticket outside this page, in which case return to the search field.
+      restoreDraftFocus(document.getElementById('ticket-' + lastTicket.current) ?? searchField.current);
       lastTicket.current = null;
     }
   }, [peekId, queue.isPending]);
@@ -98,7 +102,7 @@ function Tickets() {
         onClick={() => { void queue.refetch(); void reads.refetch(); }}>{t('common.refresh')}</Button>} />
     <Toolbar label={t('tickets.filters')}>
       <FilterField kind="search" label={t('tickets.search')}>
-        <SearchBox value={search} onChange={(_, d) => setParam('search', d.value)} placeholder={t('tickets.search')} />
+        <SearchBox ref={searchField} value={search} onChange={(_, d) => setParam('search', d.value)} placeholder={t('tickets.search')} />
       </FilterField>
       {!canReadCustomers && customer && <Button onClick={() => setParam('customer', null)}>{t('tickets.fields.customer')} ×</Button>}
       {canReadCustomers && <FilterField label={t('tickets.customerFilter')}>

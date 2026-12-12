@@ -226,6 +226,13 @@ export function ReconciliationView() {
                           )
                         }
                       />
+                      {row.organizationId && <div className={styles.note}>
+                        {row.microsoftQuantity == null || row.billedQuantity == null ? t('review.noCount') :
+                          <Text className={row.microsoftQuantity !== row.billedQuantity ? styles.warn : undefined}>
+                            {t('review.quantities', { source: formatNumber(row.microsoftQuantity), billed: formatNumber(row.billedQuantity) })}
+                            {row.microsoftQuantity !== row.billedQuantity && ' · ' + t('review.inspect')}
+                          </Text>}
+                      </div>}
                       {row.notBilled && (
                         <div className={styles.note}>
                           <Text className={styles.warn}>{t('licenses.reconciliation.notBilled')}</Text>

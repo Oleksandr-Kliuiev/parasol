@@ -51,6 +51,7 @@ export function useAllTimeEntries(filters: TimeFilters, enabled = true) {
         page = (await api.get<TimeEntryPage>(`${BASE}/entries${query({ ...filters, limit: 200, cursor: page.nextCursor })}`, signal)).data;
         items.push(...page.items);
       }
+      if (page.nextCursor) throw new Error('Incomplete time entry list');
       return { ...page, items };
     },
   });

@@ -19,6 +19,8 @@ import { MyTasksPanel, type TaskSummary } from '../activities/MyTasksPanel';
 import { TimeEntryDialogHost } from '../time/TimeEntryDialog';
 import { todayIso } from '../../shared/utils/format';
 import { MyDaySection, MyDaySectionLinks } from './MyDaySections';
+import { WorkTimer } from '../time/WorkTimer';
+import { WorkBrief } from './WorkBrief';
 import { MyDayTiles } from './MyDayTiles';
 import { MyDayLayoutSwitch } from './MyDayLayoutSwitch';
 import { UrgentAlertsPanel } from './UrgentAlertsPanel';
@@ -224,6 +226,8 @@ export function MyDayPage() {
       {urgentFirst && <div style={{ marginBottom: 12 }}>{main.alerts}</div>}
       <MyDayTiles summary={tasks} profile={profile} organizations={clientCount} warnings={warningCount} registryFailed={registry.isError || clients.isError} />
       {!mobile && toolbar}
+      {canRegisterHours && <WorkTimer />}
+      <WorkBrief summary={tasks} />
       <div className={styles.grid}>
         <div className={styles.side}>
           {mainSections.filter(name => !urgentFirst || name !== 'alerts').map((name) => <Fragment key={name}>{main[name]}</Fragment>)}

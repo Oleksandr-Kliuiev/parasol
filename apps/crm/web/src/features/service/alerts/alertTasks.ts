@@ -91,7 +91,7 @@ export function useAlertTaskPreview(alertId: string, enabled = true) {
 }
 
 export async function createAlertTask(body: {
-  alertId: string; assigneeId: string; dueAt: string | null; subject: string; expectedFingerprint: string;
+  alertId: string; assigneeId: string; dueAt: string | null; subject: string; expectedFingerprint: string; requireUrgent?: boolean;
 }): Promise<AlertTaskOutcome> {
   return (await api.post<AlertTaskOutcome>(`${BASE}/source-tasks`, body)).data;
 }

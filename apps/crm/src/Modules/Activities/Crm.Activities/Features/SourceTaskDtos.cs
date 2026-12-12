@@ -47,7 +47,8 @@ public sealed record AlertTaskPreview(
     bool CanCreate);
 
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
-public sealed record AlertTaskRequest(Guid AlertId, Guid AssigneeId, DateTimeOffset? DueAt, string Subject, string ExpectedFingerprint);
+public sealed record AlertTaskRequest(Guid AlertId, Guid AssigneeId, DateTimeOffset? DueAt, string Subject, string ExpectedFingerprint,
+    bool RequireUrgent = false);
 
 /// <summary><paramref name="Status"/> is <c>CREATED</c>, or <c>EXISTING</c> when the alert already had a task (first writer wins).</summary>
 public sealed record AlertTaskOutcome(string Status, AlertTaskView Task);

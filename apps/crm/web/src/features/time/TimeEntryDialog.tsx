@@ -5,6 +5,8 @@ import { useUnsavedChanges } from '../../shared/forms/useUnsavedChanges';
 import { UnsavedChangesDialog } from '../../shared/forms/UnsavedChangesDialog';
 import { TimeNavigation } from './timeNavigation';
 import { useTimeReceipt } from './useTimeReceipt';
+import { WorkTimer } from './WorkTimer';
+import { minutesFor, type Stopwatch, useWorkTimer } from './useWorkTimer';
 import { useQueryClient } from '@tanstack/react-query';
 import {
   Button,
@@ -189,6 +191,12 @@ function TimeEntryForm({ entry, recordedInGo, defaultDate, taskContext, ticketCo
   useEffect(() => { alive.current = true; return () => { alive.current = false; }; }, []);
   const [pending, setPending] = useState(false); const [failure, setFailure] = useState<unknown>(null);
   const receipt = useTimeReceipt(!entry);
+  const timer = useWorkTimer();
+  const [applied, setApplied] = useState<Stopwatch>();
+  const { finish } = timer;
+  useEffect(() => {
+    if (receipt.key && receipt.check.data === true) finish(receipt.key, true);
+  }, [finish, receipt.key, receipt.check.data]);
   const notice = useRef<HTMLDivElement>(null);
   useEffect(() => { if (!pending && (failure || receipt.key)) notice.current?.focus(); }, [pending, failure, receipt.key]);
   const host = useContext(TimeDraftContext);
@@ -276,6 +284,8 @@ function TimeEntryForm({ entry, recordedInGo, defaultDate, taskContext, ticketCo
     if (invalid || submitting.current || receipt.blocked) return;
     submitting.current = true; setPending(true); setFailure(null); setErrors({});
     const clientRequestId = entry ? null : receipt.begin();
+    if (clientRequestId && applied && workDate === applied.day && hoursValue === roundHours(minutesFor(applied) / 60))
+      timer.reserve(applied, clientRequestId);
     const request = {
       organizationId: organization.id,
       technicianId: entry?.technicianId ?? null,
@@ -297,6 +307,7 @@ function TimeEntryForm({ entry, recordedInGo, defaultDate, taskContext, ticketCo
       const created = entry ? null : await api.post<{ id: string }>('/api/v1/time/entries', request);
       if (clientRequestId && !created?.data?.id) throw new Error('Missing save receipt');
       if (entry) await api.put(`/api/v1/time/entries/${entry.id}`, request, entry.etag);
+      if (clientRequestId) timer.finish(clientRequestId, true);
       if (!alive.current) return;
       if (clientRequestId) receipt.clear(clientRequestId);
       void client.invalidateQueries({ queryKey: timeKeys.all });
@@ -314,7 +325,10 @@ function TimeEntryForm({ entry, recordedInGo, defaultDate, taskContext, ticketCo
       onClose();
     } catch (error) {
       if (alive.current) {
-        if (!clientRequestId || !receipt.failed(clientRequestId, error)) setFailure(error);
+        if (!clientRequestId || !receipt.failed(clientRequestId, error)) {
+          if (clientRequestId) timer.finish(clientRequestId, false);
+          setFailure(error);
+        }
         if (error instanceof ApiError && error.status === 400) setErrors(error.fieldErrors);
       }
     } finally {
@@ -353,17 +367,21 @@ function TimeEntryForm({ entry, recordedInGo, defaultDate, taskContext, ticketCo
               <Field label={t('time.fields.hours')} required validationMessage={errors.hours ?? (left.hours && hoursProblem ? t(hoursProblem) : undefined)}
                 // Minutes and clock times are saved as hours: the field says how many, before anything is saved.
                 hint={hoursProblem === null && typedAsMinutes(hours) ? t('time.hoursEcho', { hours: formatNumber(hoursValue) }) : undefined}>
-                <Input ref={hoursInput} inputMode="decimal" value={hours} onChange={(_, d) => setHours(d.value)} onBlur={leave('hours')}
+                <Input ref={hoursInput} inputMode="decimal" value={hours} onChange={(_, d) => { setHours(d.value); setApplied(undefined); }} onBlur={leave('hours')}
                   contentAfter={t('contracts.hoursShort')} />
               </Field>
               <div role="group" aria-label={t('time.commonDurations')} className={local.durations}>
                 {commonDurations.map((value) => {
                   const label = value < 1 ? t('time.minutes', { count: value * 60 }) : `${formatNumber(value)} ${t('contracts.hoursShort')}`;
                   return <ToggleButton key={value} size="small" shape="circular" checked={hoursValue === value}
-                    onClick={() => setHours(formatNumber(value))}>{label}</ToggleButton>;
+                    onClick={() => { setHours(formatNumber(value)); setApplied(undefined); }}>{label}</ToggleButton>;
                 })}
               </div>
             </div>
+            {!entry && <div className={styles.wide}><WorkTimer disabled={pending || receipt.blocked} onDuration={clock => {
+              setApplied(clock); setHours(minutesFor(clock) + ' min'); setWorkDate(clock.day);
+              hoursInput.current?.focus();
+            }} /></div>}
             <Field label={t('time.fields.workType')}>
               <Combobox
                 ref={workTypeInput}
@@ -444,6 +462,7 @@ function TimeEntryForm({ entry, recordedInGo, defaultDate, taskContext, ticketCo
                   {receipt.check.data !== true && <Button size="small" disabled={receipt.check.isFetching}
                     onClick={() => void receipt.check.refetch()}>{t('portal.timeCheck')}</Button>}
                   {receipt.check.isSuccess && !receipt.check.isFetching && <Button size="small" onClick={() => {
+                    if (receipt.key) timer.finish(receipt.key, receipt.check.data === true);
                     receipt.separate(); hoursInput.current?.focus();
                   }}>{t('portal.timeDifferent')}</Button>}
                 </> : errorMessage(failure, t)}
